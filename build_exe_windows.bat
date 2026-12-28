@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title Build Portable EXE - USB MultiBoot Studio
+title Build Portable Package - multibooter
 
 echo ========================================================
-echo   正在打包免安装单文件版 USB-MultiBoot-Studio.exe
+echo   正在打包绿色免安装版 multibooter (依赖归拢到 runtime\)
 echo ========================================================
 
 where python >nul 2>nul
@@ -13,7 +13,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -m pip install --upgrade pip pyinstaller
+python -m pip install --upgrade pip "pyinstaller>=6.10"
 if errorlevel 1 (
     echo [错误] 安装 PyInstaller 失败。
     pause
@@ -28,6 +28,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo [完成] 免安装单文件版已生成：dist\USB-MultiBoot-Studio.exe
-echo        直接复制到任意文件夹即可双击运行，无需安装！
+echo [完成] 已生成整洁的绿色免安装目录：dist\multibooter\
+echo        顶层仅包含 multibooter.exe 与 runtime\ 依赖目录！
 pause

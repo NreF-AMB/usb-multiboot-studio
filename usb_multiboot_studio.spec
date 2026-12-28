@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for portable single-file Windows EXE (USB-MultiBoot-Studio.exe)."""
+"""PyInstaller spec for tidy green portable Windows package (onedir + runtime/ subfolder)."""
 
 a = Analysis(
     ["main.py"],
@@ -25,21 +25,29 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
-    name="USB-MultiBoot-Studio",
+    exclude_binaries=True,
+    name="multibooter",
+    contents_directory="runtime",  # tuck all DLLs/libs/Tcl/Tk neatly inside runtime/
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=False,  # pure GUI, no black console window
+    upx=False,  # avoid UPX packer to minimize antivirus false positives
+    console=False,  # pure GUI, no console window
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    uac_admin=True,  # prompt UAC once on Windows so USB detection & Ventoy writes work smoothly
+    uac_admin=False,  # avoid auto-elevation heuristic; app prompts only when writing disk
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="multibooter",
 )

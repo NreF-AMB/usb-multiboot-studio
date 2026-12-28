@@ -32,11 +32,17 @@
 
 ## 下载与运行
 
-### 方式一：Windows 免安装单文件 `.exe`（推荐）
+### 方式一：Windows 绿色免安装便携压缩包（推荐）
 
-前往 [GitHub Releases](https://github.com/NreF-AMB/usb-multiboot-studio/releases) 下载 `USB-MultiBoot-Studio.exe`（双击直接运行，无需安装 Python）。
+前往 [GitHub Releases](https://github.com/NreF-AMB/usb-multiboot-studio/releases) 下载 `multibooter-windows-portable.zip`，解压后目录非常干净，顶层只有两项：
+```text
+multibooter/
+├── multibooter.exe   ← 双击直接打开
+└── runtime/          ← 所有依赖库与运行环境全部归拢在此文件夹内
+```
+- 已采用 `--onedir` 分目录结构，**关闭 UPX 压缩壳和启动自动提权**，大幅降低杀毒软件误报率（仅在真实写盘时按需提示以管理员身份重启）。
 
-> 如果 Windows 11 开启了「智能应用控制」拦截未签名 `.exe`，请使用下面的「方式二：官方 Python 运行源码」（自带官方签名，无需关闭安全功能）。
+> 如果 Windows 11 开启了「智能应用控制」仍拦截未签名 `.exe`，请使用下面的「方式二：官方 Python 运行源码」（自带官方签名，无需关闭系统安全功能）。
 
 ### 方式二：从源码运行（Windows / Linux）
 

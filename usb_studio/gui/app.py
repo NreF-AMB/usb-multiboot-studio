@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import platform
 import queue
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -1253,6 +1255,23 @@ class USBStudioApp(tk.Tk):
             return
 
         if not config.dry_run:
+            if platform.system() == "Windows":
+                try:
+                    is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+                except Exception:
+                    is_admin = True
+                if not is_admin:
+                    if messagebox.askyesno(
+                        "需要管理员权限",
+                        "真实写入 U 盘需要管理员权限（浏览/演练/下载镜像不需要）。\n\n是否立即以管理员身份重新打开 multibooter？",
+                        parent=self,
+                    ):
+                        params = " ".join(f'"{a}"' for a in sys.argv[1:]) if not getattr(sys, "frozen", False) else ""
+                        target = sys.executable
+                        args = f'"{Path(__file__).resolve().parents[2] / "main.py"}" {params}'.strip() if not getattr(sys, "frozen", False) else params
+                        ctypes.windll.shell32.ShellExecuteW(None, "runas", target, args, None, 1)
+                        self.destroy()
+                    return
             msg = f"即将操作 {config.device.name} ({config.device.size_gb:.1f} GB)\n组合：{config.features.summary_zh}\n\n首次格式化会清空原数据，确认继续吗？"
             if not messagebox.askyesno("确认写入", msg, icon="warning", parent=self):
                 return
