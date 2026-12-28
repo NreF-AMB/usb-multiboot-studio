@@ -15,6 +15,22 @@ from .models import PartitionInfo, USBDevice
 SYSTEM_MOUNTS_LINUX = {"/", "/boot", "/boot/efi", "/home", "/usr", "/var", "/opt", "/etc"}
 
 
+def hidden_subprocess_kwargs() -> dict[str, Any]:
+    """Return kwargs that prevent console windows from flashing on Windows."""
+    if platform.system() != "Windows":
+        return {}
+    kwargs: dict[str, Any] = {}
+    create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    kwargs["creationflags"] = create_no_window
+    startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+    if startupinfo_cls is not None:
+        si = startupinfo_cls()
+        si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+        si.wShowWindow = 0  # SW_HIDE
+        kwargs["startupinfo"] = si
+    return kwargs
+
+
 def get_demo_devices(include_non_usb: bool = False) -> list[USBDevice]:
     """Return realistic simulated USB drives for safe testing & preview."""
     devices = [
@@ -334,11 +350,12 @@ $result = foreach ($d in $disks) {
 @($result) | ConvertTo-Json -Depth 5 -Compress
 """
     proc = subprocess.run(
-        [ps_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+        [ps_bin, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
         capture_output=True,
         text=True,
         check=False,
         timeout=15,
+        **hidden_subprocess_kwargs(),
     )
     if proc.returncode != 0 or not proc.stdout.strip():
         return []

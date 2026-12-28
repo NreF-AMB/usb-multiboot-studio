@@ -348,3 +348,14 @@ def test_downloader_with_local_http_server_and_sha256(tmp_path: Path) -> None:
         assert parse_sha256_from_sums_text(sums_text, "sample.iso") == expected
     finally:
         server.shutdown()
+
+
+def test_hidden_subprocess_kwargs_on_windows(monkeypatch) -> None:
+    from usb_studio.core import usb_detector
+
+    monkeypatch.setattr(usb_detector.platform, "system", lambda: "Windows")
+    kwargs = usb_detector.hidden_subprocess_kwargs()
+    assert kwargs.get("creationflags") == getattr(usb_detector.subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+    monkeypatch.setattr(usb_detector.platform, "system", lambda: "Linux")
+    assert usb_detector.hidden_subprocess_kwargs() == {}

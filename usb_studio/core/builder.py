@@ -15,7 +15,7 @@ from .downloader import compute_sha256, fetch_and_extract_ventoy, verify_sha256
 from .models import BuildConfig, BuildResult, FileSystemType, WindowsPortableMode, format_bytes, get_app_dir
 from .planner import generate_build_plan
 from .secure_boot import inspect_mok_certificate, render_secure_boot_guide_text
-from .usb_detector import extract_windows_phydrive_number
+from .usb_detector import extract_windows_phydrive_number, hidden_subprocess_kwargs
 from .ventoy import (
     build_ventoy_cli_command,
     create_persistence_image_linux,
@@ -82,7 +82,7 @@ def _run_ventoy_windows(
                 pass
 
     log(f"执行命令：{' '.join(cmd)}")
-    proc = subprocess.Popen(cmd, cwd=str(ventoy_dir))
+    proc = subprocess.Popen(cmd, cwd=str(ventoy_dir), **hidden_subprocess_kwargs())
     done_file = ventoy_dir / "cli_done.txt"
     pct_file = ventoy_dir / "cli_percent.txt"
     log_file = ventoy_dir / "cli_log.txt"
