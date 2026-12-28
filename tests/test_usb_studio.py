@@ -359,3 +359,24 @@ def test_hidden_subprocess_kwargs_on_windows(monkeypatch) -> None:
 
     monkeypatch.setattr(usb_detector.platform, "system", lambda: "Linux")
     assert usb_detector.hidden_subprocess_kwargs() == {}
+
+
+def test_i18n_and_pe_catalog() -> None:
+    from usb_studio.core.i18n import available_languages, get_language, set_language, t
+    from usb_studio.core.iso_catalog import get_catalog_item
+
+    langs = dict(available_languages())
+    assert "zh_CN" in langs and "en_US" in langs
+
+    assert set_language("en_US") == "en_US"
+    assert get_language() == "en_US"
+    assert t("header.settings") == "⚙ Settings"
+    assert t("missing.key.fallback") == "missing.key.fallback"
+
+    assert set_language("zh_CN") == "zh_CN"
+    assert t("header.settings") == "⚙ 设置"
+
+    wepe = get_catalog_item("wepe-2.3")
+    assert wepe is not None and wepe.family == "rescue" and "wepe.com.cn" in wepe.official_page
+    hbcd = get_catalog_item("hirens-bootcd-pe")
+    assert hbcd is not None and hbcd.family == "rescue"

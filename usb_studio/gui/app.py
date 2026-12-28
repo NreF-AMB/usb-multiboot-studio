@@ -1,4 +1,4 @@
-"""multibooter — Modern minimalist pure-GUI desktop application."""
+"""MULTIBOOTER — Modern minimalist pure-GUI desktop app with light/dark/auto themes & extensible i18n."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from usb_studio import __app_name__, __version__
 from usb_studio.core.builder import execute_build
 from usb_studio.core.downloader import fetch_and_extract_ventoy
+from usb_studio.core.i18n import DEFAULT_LANG, set_language, t
 from usb_studio.core.models import (
     BuildConfig,
     FeatureSelection,
@@ -34,32 +35,15 @@ from usb_studio.core.usb_detector import detect_usb_devices
 from usb_studio.core.ventoy import dump_ventoy_json
 from usb_studio.core.windows_portable import write_windows_portable_scripts
 
+from . import widgets as w
 from .dialogs import SecureBootDialog, SettingsDialog
 from .image_hub import UnifiedImageHub
 from .widgets import (
-    ACCENT,
-    ACCENT_BORDER,
-    ACCENT_SOFT,
-    BG,
-    BORDER,
-    DANGER,
-    DANGER_BG,
-    DANGER_BORDER,
-    SUCCESS,
-    SUCCESS_BG,
-    SUCCESS_BORDER,
-    SURFACE,
-    SURFACE_ALT,
-    TEXT,
-    TEXT_MUTED,
-    TEXT_SECONDARY,
-    WARN,
-    WARN_BG,
-    WARN_BORDER,
     ModernScrollbar,
     RoundedButton,
     RoundedCard,
     RoundedPill,
+    apply_theme,
     get_dpi_scale,
     pick_font,
     setup_minimal_ttk_styles,
@@ -67,17 +51,23 @@ from .widgets import (
 
 
 class USBStudioApp(tk.Tk):
-    """Main pure-GUI window with minimalist Easy (简易版) & modern Advanced (高级版)."""
+    """Main pure-GUI window with minimalist Easy & modern Advanced modes."""
 
     def __init__(self, demo: bool = False) -> None:
         super().__init__()
+        self.theme_mode_var = tk.StringVar(value="auto")
+        self.language_var = tk.StringVar(value=DEFAULT_LANG)
+
+        apply_theme(self.theme_mode_var.get())
+        set_language(self.language_var.get())
+
         self.title(f"{__app_name__} v{__version__}")
         scale = get_dpi_scale(self)
-        w = min(int(self.winfo_screenwidth() * 0.9), int(980 * scale))
-        h = min(int(self.winfo_screenheight() * 0.88), int(680 * scale))
-        self.geometry(f"{w}x{h}")
-        self.minsize(min(840, w), min(580, h))
-        self.configure(bg=BG)
+        win_w = min(int(self.winfo_screenwidth() * 0.9), int(980 * scale))
+        win_h = min(int(self.winfo_screenheight() * 0.88), int(680 * scale))
+        self.geometry(f"{win_w}x{win_h}")
+        self.minsize(min(840, win_w), min(580, win_h))
+        self.configure(bg=w.BG)
 
         setup_minimal_ttk_styles(self)
         self.f = pick_font()
@@ -143,143 +133,150 @@ class USBStudioApp(tk.Tk):
 
         self.log_visible = False
 
+        self._rebuild_ui()
+        self._refresh_devices()
+        self.after(80, self._poll_queue)
+
+    def _rebuild_ui(self) -> None:
+        """Destroy and rebuild all UI chrome cleanly when theme or language changes."""
+        apply_theme(self.theme_mode_var.get())
+        set_language(self.language_var.get())
+        setup_minimal_ttk_styles(self)
+        self.configure(bg=w.BG)
+        self.title(f"{__app_name__} v{__version__}")
+
+        for child in self.winfo_children():
+            child.destroy()
+
         self._build_header()
         self._build_workspace()
         self._refresh_header_badges()
         self._on_features_changed()
-        self._switch_ui_mode("easy")
-        self._refresh_devices()
-        self.after(80, self._poll_queue)
+        self._apply_detected_devices(self.devices)
+        self._switch_ui_mode(self.ui_mode_var.get())
 
     # ------------------------------------------------------------------
-    # Header & Top USB Bar
+    # Header & Workspace
     # ------------------------------------------------------------------
     def _build_header(self) -> None:
         f = self.f
-        header = tk.Frame(self, bg=SURFACE, padx=24, pady=12)
+        header = tk.Frame(self, bg=w.SURFACE, padx=24, pady=12)
         header.pack(fill="x")
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x")
+        tk.Frame(self, bg=w.BORDER, height=1).pack(fill="x")
 
-        left = tk.Frame(header, bg=SURFACE)
+        left = tk.Frame(header, bg=w.SURFACE)
         left.pack(side="left")
-        tk.Label(left, text=__app_name__, bg=SURFACE, fg=TEXT, font=(f, 15, "bold")).pack(side="left")
-        RoundedPill(left, f"v{__version__}", bg_outer=SURFACE, fill=SURFACE_ALT, fg=TEXT_SECONDARY, outline=BORDER).pack(
+        tk.Label(left, text=__app_name__, bg=w.SURFACE, fg=w.TEXT, font=(f, 15, "bold")).pack(side="left")
+        RoundedPill(left, f"v{__version__}", bg_outer=w.SURFACE, fill=w.SURFACE_ALT, fg=w.TEXT_SECONDARY, outline=w.BORDER).pack(
             side="left", padx=(8, 0)
         )
-        self.mode_badge_host = tk.Frame(left, bg=SURFACE)
+        self.mode_badge_host = tk.Frame(left, bg=w.SURFACE)
         self.mode_badge_host.pack(side="left", padx=(6, 0))
 
-        right = tk.Frame(header, bg=SURFACE)
+        right = tk.Frame(header, bg=w.SURFACE)
         right.pack(side="right")
-        RoundedButton(right, "证书指南", self._open_cert_dialog, variant="subtle", bg_outer=SURFACE, padx=12, pady=6).pack(
+        RoundedButton(right, t("header.cert_guide"), self._open_cert_dialog, variant="subtle", bg_outer=w.SURFACE, padx=12, pady=6).pack(
             side="left", padx=(0, 8)
         )
-        RoundedButton(right, "⚙ 设置", self._open_settings_dialog, variant="secondary", bg_outer=SURFACE, padx=12, pady=6).pack(
+        RoundedButton(right, t("header.settings"), self._open_settings_dialog, variant="secondary", bg_outer=w.SURFACE, padx=12, pady=6).pack(
             side="left"
         )
 
     def _refresh_header_badges(self) -> None:
-        for w in self.mode_badge_host.winfo_children():
-            w.destroy()
+        for child in self.mode_badge_host.winfo_children():
+            child.destroy()
         if self.demo_var.get():
             RoundedPill(
-                self.mode_badge_host, "演示模式", bg_outer=SURFACE, fill=ACCENT_SOFT, fg=ACCENT, outline=ACCENT_BORDER
+                self.mode_badge_host, t("badge.demo"), bg_outer=w.SURFACE, fill=w.ACCENT_SOFT, fg=w.ACCENT, outline=w.ACCENT_BORDER
             ).pack(side="left", padx=(0, 4))
         elif self.dry_run_var.get():
             RoundedPill(
-                self.mode_badge_host, "仅演练", bg_outer=SURFACE, fill=WARN_BG, fg=WARN, outline=WARN_BORDER
+                self.mode_badge_host, t("badge.dry_run"), bg_outer=w.SURFACE, fill=w.WARN_BG, fg=w.WARN, outline=w.WARN_BORDER
             ).pack(side="left", padx=(0, 4))
         if self.ui_mode_var.get() == "advanced":
             RoundedPill(
-                self.mode_badge_host, "高级版", bg_outer=SURFACE, fill=SURFACE_ALT, fg=TEXT_SECONDARY, outline=BORDER
+                self.mode_badge_host, t("badge.advanced"), bg_outer=w.SURFACE, fill=w.SURFACE_ALT, fg=w.TEXT_SECONDARY, outline=w.BORDER
             ).pack(side="left")
 
     def _build_workspace(self) -> None:
-        self.container = tk.Frame(self, bg=BG, padx=24, pady=14)
+        self.container = tk.Frame(self, bg=w.BG, padx=24, pady=14)
         self.container.pack(fill="both", expand=True)
 
-        self.easy_root = tk.Frame(self.container, bg=BG)
-        self.adv_root = tk.Frame(self.container, bg=BG)
+        self.easy_root = tk.Frame(self.container, bg=w.BG)
+        self.adv_root = tk.Frame(self.container, bg=w.BG)
 
         self._build_easy_view(self.easy_root)
         self._build_advanced_view(self.adv_root)
 
     # ------------------------------------------------------------------
-    # Easy Mode ("简易版") — Clean top USB bar + 3-step progressive flow
+    # Easy Mode
     # ------------------------------------------------------------------
     def _build_easy_view(self, parent: tk.Frame) -> None:
         f = self.f
 
-        # Compact top USB selector strip
-        usb_card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=12, padx=14, pady=8)
+        usb_card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=12, padx=14, pady=8)
         usb_card.pack(fill="x", pady=(0, 12))
         usb_row = usb_card.body
 
-        tk.Label(usb_row, text="目标 U 盘", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9, "bold")).pack(side="left", padx=(0, 10))
+        tk.Label(usb_row, text=t("usb.target"), bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9, "bold")).pack(side="left", padx=(0, 10))
         self.easy_dev_combo = ttk.Combobox(
             usb_row, textvariable=self.device_combo_var, state="readonly", style="Minimal.TCombobox", font=(f, 9), width=42
         )
         self.easy_dev_combo.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.easy_dev_combo.bind("<<ComboboxSelected>>", self._on_device_selected)
 
-        RoundedButton(usb_row, "刷新", self._refresh_devices, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
+        RoundedButton(usb_row, t("usb.refresh"), self._refresh_devices, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(
             side="left", padx=(0, 10)
         )
-        self.easy_dev_status_var = tk.StringVar(value="检测中...")
+        self.easy_dev_status_var = tk.StringVar(value=t("usb.detecting"))
         self.easy_dev_status_lbl = tk.Label(
-            usb_row, textvariable=self.easy_dev_status_var, bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 8), anchor="e"
+            usb_row, textvariable=self.easy_dev_status_var, bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 8), anchor="e"
         )
         self.easy_dev_status_lbl.pack(side="right")
 
-        # Minimalist 3-step stepper bar
-        stepper = tk.Frame(parent, bg=BG)
+        stepper = tk.Frame(parent, bg=w.BG)
         stepper.pack(fill="x", pady=(0, 12))
-        self.step_badges: dict[int, tuple[tk.Label, tk.Label]] = {}
-        step_titles = [(1, "1  选择功能"), (2, "2  准备镜像"), (3, "3  开始制作")]
+        self.step_badges: dict[int, tuple[tk.Label, tk.Frame]] = {}
+        step_titles = [(1, t("step.1")), (2, t("step.2")), (3, t("step.3"))]
         for idx, (snum, stitle) in enumerate(step_titles):
-            wrap = tk.Frame(stepper, bg=BG, cursor="hand2")
+            wrap = tk.Frame(stepper, bg=w.BG, cursor="hand2")
             wrap.pack(side="left")
-            lbl = tk.Label(wrap, text=stitle, bg=BG, fg=TEXT_MUTED, font=(f, 9, "bold"), padx=6, pady=2, cursor="hand2")
+            lbl = tk.Label(wrap, text=stitle, bg=w.BG, fg=w.TEXT_MUTED, font=(f, 9, "bold"), padx=6, pady=2, cursor="hand2")
             lbl.pack()
-            bar = tk.Frame(wrap, bg=BORDER, height=2)
+            bar = tk.Frame(wrap, bg=w.BORDER, height=2)
             bar.pack(fill="x", padx=6)
-            for w in (wrap, lbl):
-                w.bind("<Button-1>", lambda _e, n=snum: self._try_jump_easy_step(n))
+            for widget in (wrap, lbl):
+                widget.bind("<Button-1>", lambda _e, n=snum: self._try_jump_easy_step(n))
             self.step_badges[snum] = (lbl, bar)
             if idx < len(step_titles) - 1:
-                tk.Label(stepper, text="—", bg=BG, fg=BORDER, font=(f, 9)).pack(side="left", padx=8)
+                tk.Label(stepper, text="—", bg=w.BG, fg=w.BORDER, font=(f, 9)).pack(side="left", padx=8)
 
-        # Progressive step container
-        self.easy_stage = tk.Frame(parent, bg=BG)
+        self.easy_stage = tk.Frame(parent, bg=w.BG)
         self.easy_stage.pack(fill="both", expand=True)
 
-        self.easy_step1 = tk.Frame(self.easy_stage, bg=BG)
-        self.easy_step2 = tk.Frame(self.easy_stage, bg=BG)
-        self.easy_step3 = tk.Frame(self.easy_stage, bg=BG)
+        self.easy_step1 = tk.Frame(self.easy_stage, bg=w.BG)
+        self.easy_step2 = tk.Frame(self.easy_stage, bg=w.BG)
+        self.easy_step3 = tk.Frame(self.easy_stage, bg=w.BG)
 
         self._build_easy_step1(self.easy_step1)
         self._build_easy_step2(self.easy_step2)
         self._build_easy_step3(self.easy_step3)
 
-        self._set_easy_step(1)
-
     def _build_easy_step1(self, parent: tk.Frame) -> None:
         f = self.f
-        tk.Label(parent, text="需要这个 U 盘做什么？（可多选组合）", bg=BG, fg=TEXT, font=(f, 12, "bold")).pack(
-            anchor="w", pady=(2, 10)
-        )
+        tk.Label(parent, text=t("step1.heading"), bg=w.BG, fg=w.TEXT, font=(f, 12, "bold")).pack(anchor="w", pady=(2, 10))
 
-        cards_row = tk.Frame(parent, bg=BG)
+        cards_row = tk.Frame(parent, bg=w.BG)
         cards_row.pack(fill="x")
         self.feature_cards: list[tuple[tk.BooleanVar, RoundedCard, list[tk.Widget]]] = []
 
         feat_defs = [
-            (self.feat_multiboot_var, "多系统安装", "放入多个系统 ISO\n开机菜单切换安装"),
-            (self.feat_portable_var, "随身系统", "直接从 U 盘运行系统\n支持 Linux / Windows"),
-            (self.feat_storage_var, "日常纯资料", "正常存文档、照片与软件\n单选即格式化为普通 U 盘"),
+            (self.feat_multiboot_var, t("feat.multiboot.title"), t("feat.multiboot.desc")),
+            (self.feat_portable_var, t("feat.portable.title"), t("feat.portable.desc")),
+            (self.feat_storage_var, t("feat.storage.title"), t("feat.storage.desc")),
         ]
         for idx, (var, title, desc) in enumerate(feat_defs):
-            card = RoundedCard(cards_row, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=16)
+            card = RoundedCard(cards_row, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=16, pady=16)
             card.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 10, 0))
             cards_row.columnconfigure(idx, weight=1)
             box = card.body
@@ -289,95 +286,89 @@ class USBStudioApp(tk.Tk):
                 text=f"  {title}",
                 variable=var,
                 command=self._on_features_changed,
-                bg=SURFACE,
-                fg=TEXT,
-                activebackground=SURFACE,
-                selectcolor=SURFACE,
+                bg=w.SURFACE,
+                fg=w.TEXT,
+                activebackground=w.SURFACE,
+                activeforeground=w.TEXT,
+                selectcolor=w.SURFACE_ALT,
                 font=(f, 11, "bold"),
                 anchor="w",
                 cursor="hand2",
             )
             chk.pack(fill="x")
 
-            lbl_d = tk.Label(box, text=desc, bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9), justify="left", anchor="w", cursor="hand2")
+            lbl_d = tk.Label(box, text=desc, bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9), justify="left", anchor="w", cursor="hand2")
             lbl_d.pack(fill="x", pady=(8, 0), padx=(24, 0))
 
-            for w in (box, lbl_d):
-                w.bind("<Button-1>", lambda _e, v=var: self._toggle_feature_var(v))
+            for widget in (box, lbl_d):
+                widget.bind("<Button-1>", lambda _e, v=var: self._toggle_feature_var(v))
             self.feature_cards.append((var, card, [chk, lbl_d]))
 
-        # Sub-options shown only when portable is checked
         self.easy_portable_card = RoundedCard(
-            parent, bg_outer=BG, fill=ACCENT_SOFT, outline=ACCENT_BORDER, radius=12, padx=14, pady=10
+            parent, bg_outer=w.BG, fill=w.ACCENT_SOFT, outline=w.ACCENT_BORDER, radius=12, padx=14, pady=10
         )
         pbar = self.easy_portable_card.body
-        tk.Label(pbar, text="随身方式", bg=ACCENT_SOFT, fg=ACCENT, font=(f, 9, "bold")).pack(side="left", padx=(0, 12))
+        tk.Label(pbar, text=t("portable.label"), bg=w.ACCENT_SOFT, fg=w.ACCENT, font=(f, 9, "bold")).pack(side="left", padx=(0, 12))
         tk.Checkbutton(
             pbar,
-            text="Linux 持久化 (4 GB)",
+            text=t("portable.linux_persist"),
             variable=self.persist_enabled_var,
             command=self._on_features_changed,
-            bg=ACCENT_SOFT,
-            fg=TEXT,
-            activebackground=ACCENT_SOFT,
+            bg=w.ACCENT_SOFT,
+            fg=w.TEXT,
+            selectcolor=w.SURFACE,
+            activebackground=w.ACCENT_SOFT,
+            activeforeground=w.TEXT,
             font=(f, 9),
         ).pack(side="left", padx=(0, 16))
-        tk.Label(pbar, text="Windows 随身:", bg=ACCENT_SOFT, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left", padx=(0, 6))
+        tk.Label(pbar, text=t("portable.win_label"), bg=w.ACCENT_SOFT, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left", padx=(0, 6))
         self.easy_win_combo = ttk.Combobox(
             pbar,
             state="readonly",
             style="Minimal.TCombobox",
-            width=32,
-            values=[
-                "不启用 Windows 随身",
-                "VHDX 虚拟硬盘（可与多系统共存）",
-                "Windows To Go（独占整盘）",
-            ],
+            width=30,
+            values=[t("portable.win_none"), t("portable.win_vhd"), t("portable.win_wtg")],
         )
-        self.easy_win_combo.current(0)
+        rev = {
+            WindowsPortableMode.NONE.value: 0,
+            WindowsPortableMode.VHD_VENTOY.value: 1,
+            WindowsPortableMode.WTG_DIRECT.value: 2,
+        }
+        self.easy_win_combo.current(rev.get(self.win_mode_var.get(), 0))
         self.easy_win_combo.pack(side="left")
         self.easy_win_combo.bind("<<ComboboxSelected>>", self._on_easy_win_combo_changed)
 
-        # Compact live status pill
-        self.combo_card = RoundedCard(parent, bg_outer=BG, fill=SUCCESS_BG, outline=SUCCESS_BORDER, radius=10, padx=14, pady=8)
+        self.combo_card = RoundedCard(parent, bg_outer=w.BG, fill=w.SUCCESS_BG, outline=w.SUCCESS_BORDER, radius=10, padx=14, pady=8)
         self.combo_card.pack(fill="x", pady=(12, 0))
         self.combo_banner_var = tk.StringVar()
         self.combo_banner_lbl = tk.Label(
-            self.combo_card.body, textvariable=self.combo_banner_var, bg=SUCCESS_BG, fg=SUCCESS, font=(f, 9), anchor="w"
+            self.combo_card.body, textvariable=self.combo_banner_var, bg=w.SUCCESS_BG, fg=w.SUCCESS, font=(f, 9), anchor="w"
         )
         self.combo_banner_lbl.pack(fill="x")
 
-        # Bottom navigation
-        nav = tk.Frame(parent, bg=BG)
+        nav = tk.Frame(parent, bg=w.BG)
         nav.pack(fill="x", side="bottom", pady=(12, 0))
         self.btn_step1_next = RoundedButton(
-            nav, "下一步  →", lambda: self._go_from_step1(), variant="primary", bg_outer=BG, padx=22, pady=9, bold=True
+            nav, t("nav.next"), self._go_from_step1, variant="primary", bg_outer=w.BG, padx=22, pady=9, bold=True
         )
         self.btn_step1_next.pack(side="right")
 
     def _build_easy_step2(self, parent: tk.Frame) -> None:
         f = self.f
-        self.easy_step2_hint_var = tk.StringVar(value="添加本地镜像，或直接在线下载（保存到同一镜像目录）")
-        tk.Label(parent, textvariable=self.easy_step2_hint_var, bg=BG, fg=TEXT_SECONDARY, font=(f, 9)).pack(
-            anchor="w", pady=(0, 8)
-        )
+        self.easy_step2_hint_var = tk.StringVar(value=t("step2.hint_normal"))
+        tk.Label(parent, textvariable=self.easy_step2_hint_var, bg=w.BG, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(anchor="w", pady=(0, 8))
 
-        # Pin bottom nav FIRST so UnifiedImageHub never pushes it off-screen
-        nav = tk.Frame(parent, bg=BG)
+        nav = tk.Frame(parent, bg=w.BG)
         nav.pack(fill="x", side="bottom", pady=(12, 0))
-        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(1), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
-            side="left"
-        )
-        RoundedButton(nav, "下一步  →", lambda: self._set_easy_step(3), variant="primary", bg_outer=BG, padx=22, pady=8, bold=True).pack(
-            side="right"
-        )
+        RoundedButton(nav, t("nav.prev"), lambda: self._set_easy_step(1), variant="secondary", bg_outer=w.BG, padx=16, pady=8).pack(side="left")
+        RoundedButton(nav, t("nav.next"), lambda: self._set_easy_step(3), variant="primary", bg_outer=w.BG, padx=22, pady=8, bold=True).pack(side="right")
 
         self.easy_image_hub = UnifiedImageHub(
             parent,
             image_dir_var=self.image_dir_var,
             images=self.images,
             on_images_changed=self._sync_images_everywhere,
-            bg_outer=BG,
+            bg_outer=w.BG,
             show_sha_tools=False,
         )
         self.easy_image_hub.pack(fill="both", expand=True)
@@ -385,75 +376,41 @@ class USBStudioApp(tk.Tk):
     def _build_easy_step3(self, parent: tk.Frame) -> None:
         f = self.f
 
-        sum_card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=14)
+        sum_card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=18, pady=14)
         sum_card.pack(fill="x", pady=(0, 10))
-        tk.Label(sum_card.body, text="制作确认", bg=SURFACE, fg=TEXT, font=(f, 11, "bold")).pack(anchor="w", pady=(0, 10))
-
-        self.easy_summary_lbl = tk.Label(
-            sum_card.body, text="", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9), justify="left", anchor="w"
-        )
+        tk.Label(sum_card.body, text=t("step3.title"), bg=w.SURFACE, fg=w.TEXT, font=(f, 11, "bold")).pack(anchor="w", pady=(0, 10))
+        self.easy_summary_lbl = tk.Label(sum_card.body, text="", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9), justify="left", anchor="w")
         self.easy_summary_lbl.pack(fill="x")
 
-        # Concise Secure Boot hint row
-        self.easy_cert_card = RoundedCard(
-            parent, bg_outer=BG, fill=WARN_BG, outline=WARN_BORDER, radius=10, padx=14, pady=8
-        )
-        self.easy_cert_lbl = tk.Label(
-            self.easy_cert_card.body,
-            text="首次在开启 Secure Boot 的电脑启动需导入一次证书，说明文档会自动写入 U 盘。",
-            bg=WARN_BG,
-            fg=WARN,
-            font=(f, 9),
-            anchor="w",
-        )
+        self.easy_cert_card = RoundedCard(parent, bg_outer=w.BG, fill=w.WARN_BG, outline=w.WARN_BORDER, radius=10, padx=14, pady=8)
+        self.easy_cert_lbl = tk.Label(self.easy_cert_card.body, text=t("step3.cert_hint"), bg=w.WARN_BG, fg=w.WARN, font=(f, 9), anchor="w")
         self.easy_cert_lbl.pack(side="left", fill="x", expand=True)
         RoundedButton(
-            self.easy_cert_card.body, "查看步骤", self._open_cert_dialog, variant="subtle", bg_outer=WARN_BG, padx=10, pady=4, font_size=8
+            self.easy_cert_card.body, t("step3.cert_btn"), self._open_cert_dialog, variant="subtle", bg_outer=w.WARN_BG, padx=10, pady=4, font_size=8
         ).pack(side="right")
 
-        # Pin bottom nav FIRST
-        nav = tk.Frame(parent, bg=BG)
+        nav = tk.Frame(parent, bg=w.BG)
         nav.pack(fill="x", side="bottom", pady=(12, 0))
-        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(2), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
-            side="left"
-        )
-        self.btn_build_easy = RoundedButton(
-            nav, "开始制作", self._start_build, variant="primary", bg_outer=BG, padx=26, pady=9, bold=True
-        )
+        RoundedButton(nav, t("nav.prev"), lambda: self._set_easy_step(2), variant="secondary", bg_outer=w.BG, padx=16, pady=8).pack(side="left")
+        self.btn_build_easy = RoundedButton(nav, t("nav.start_build"), self._start_build, variant="primary", bg_outer=w.BG, padx=26, pady=9, bold=True)
         self.btn_build_easy.pack(side="right")
 
-        # Progress & log area
-        prog_card = RoundedCard(
-            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12, expand_height=True
-        )
+        prog_card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=18, pady=12, expand_height=True)
         prog_card.pack(fill="both", expand=True, pady=(10, 0))
-        self.easy_status_var = tk.StringVar(value="准备就绪")
-        top_p = tk.Frame(prog_card.body, bg=SURFACE)
+        self.easy_status_var = tk.StringVar(value=t("step3.ready"))
+        top_p = tk.Frame(prog_card.body, bg=w.SURFACE)
         top_p.pack(fill="x", pady=(0, 8))
-        tk.Label(top_p, textvariable=self.easy_status_var, bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left")
-        RoundedButton(top_p, "日志", self._toggle_log, variant="subtle", bg_outer=SURFACE, padx=10, pady=3, font_size=8).pack(
-            side="right"
-        )
+        tk.Label(top_p, textvariable=self.easy_status_var, bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left")
+        RoundedButton(top_p, t("step3.log"), self._toggle_log, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=3, font_size=8).pack(side="right")
 
-        self.progress_bar = ttk.Progressbar(
-            prog_card.body, style="Minimal.Horizontal.TProgressbar", mode="determinate", maximum=100
-        )
+        self.progress_bar = ttk.Progressbar(prog_card.body, style="Minimal.Horizontal.TProgressbar", mode="determinate", maximum=100)
         self.progress_bar.pack(fill="x")
 
-        self.log_wrap = tk.Frame(prog_card.body, bg=SURFACE_ALT)
+        self.log_wrap = tk.Frame(prog_card.body, bg=w.SURFACE_ALT)
         self.log_box = tk.Text(
-            self.log_wrap,
-            height=6,
-            font=("DejaVu Sans Mono", 8),
-            bg=SURFACE_ALT,
-            fg=TEXT,
-            relief="flat",
-            highlightthickness=0,
-            bd=0,
-            padx=8,
-            pady=6,
+            self.log_wrap, height=6, font=("DejaVu Sans Mono", 8), bg=w.SURFACE_ALT, fg=w.TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
         )
-        log_sb = ModernScrollbar(self.log_wrap, self.log_box.yview, bg=SURFACE_ALT, width=8)
+        log_sb = ModernScrollbar(self.log_wrap, self.log_box.yview, bg=w.SURFACE_ALT, width=8)
         self.log_box.configure(yscrollcommand=log_sb.set)
         self.log_box.pack(side="left", fill="both", expand=True)
         log_sb.pack(side="right", fill="y", padx=(2, 0))
@@ -465,23 +422,20 @@ class USBStudioApp(tk.Tk):
 
         for snum, (lbl, bar) in self.step_badges.items():
             if snum == step:
-                lbl.configure(fg=TEXT)
-                bar.configure(bg=ACCENT)
+                lbl.configure(fg=w.TEXT)
+                bar.configure(bg=w.ACCENT)
             elif snum < step:
-                lbl.configure(fg=ACCENT)
-                bar.configure(bg=ACCENT_BORDER)
+                lbl.configure(fg=w.ACCENT)
+                bar.configure(bg=w.ACCENT_BORDER)
             else:
-                lbl.configure(fg=TEXT_MUTED)
-                bar.configure(bg=BORDER)
+                lbl.configure(fg=w.TEXT_MUTED)
+                bar.configure(bg=w.BORDER)
 
         if step == 1:
             self.easy_step1.pack(fill="both", expand=True)
         elif step == 2:
             feat = self._current_features()
-            if feat.is_storage_only:
-                self.easy_step2_hint_var.set("当前仅选「日常纯资料」— 可选添加要顺便拷入的文件，或直接点下一步")
-            else:
-                self.easy_step2_hint_var.set("添加本地镜像，或直接在线下载（统一保存至下方镜像目录）")
+            self.easy_step2_hint_var.set(t("step2.hint_storage") if feat.is_storage_only else t("step2.hint_normal"))
             self.easy_image_hub.refresh_selected_list()
             self.easy_step2.pack(fill="both", expand=True)
         else:
@@ -503,13 +457,11 @@ class USBStudioApp(tk.Tk):
         win_mode = WindowsPortableMode(self.win_mode_var.get())
         if not feat.any_selected:
             if show_dialog:
-                messagebox.showwarning("提示", "请至少勾选一项功能。", parent=self)
+                messagebox.showwarning(t("step.1"), t("combo.none"), parent=self)
             return False
         if feat.multiboot and feat.portable and win_mode == WindowsPortableMode.WTG_DIRECT:
             if show_dialog:
-                messagebox.showwarning(
-                    "功能冲突", "Windows To Go 独占整盘，无法与「多系统安装」共存，请改选 VHDX 或取消勾选多系统。", parent=self
-                )
+                messagebox.showwarning(t("step.1"), t("combo.conflict"), parent=self)
             return False
         return True
 
@@ -517,30 +469,31 @@ class USBStudioApp(tk.Tk):
         dev = self._selected_device()
         feat = self._current_features()
         if not dev:
-            self.easy_summary_lbl.configure(text="未检测到 U 盘 — 请在顶部刷新或于「设置」中开启演示模式。")
+            self.easy_summary_lbl.configure(text=t("step3.no_usb"))
             self.easy_cert_card.pack_forget()
             return
         cfg = self._build_config()
         plan = generate_build_plan(cfg)
 
-        img_names = "、".join(i.name for i in self.images[:3]) + (f" 等 {len(self.images)} 个" if len(self.images) > 3 else "")
+        img_names = "、".join(i.name for i in self.images[:3]) + (f" ... ({len(self.images)})" if len(self.images) > 3 else "")
         if not self.images:
-            img_names = "无（仅初始化分区结构）"
+            img_names = t("step3.no_images")
 
-        mode_txt = "演示/演练（不修改真实磁盘）" if cfg.dry_run else "真实写入 U 盘"
-        lines = [
-            f"目标设备：  {dev.name}  ({dev.size_gb:.1f} GB)",
-            f"功能组合：  {feat.summary_zh}",
-            f"镜像文件：  {img_names}",
-            f"空间估算：  预计占用 {format_bytes(plan.estimated_bytes)}  ·  剩余约 {format_bytes(max(0, plan.free_after_bytes))}",
-            f"执行方式：  {mode_txt}",
-        ]
+        text = t(
+            "step3.summary",
+            device=dev.name,
+            size=dev.size_gb,
+            features=feat.summary_zh,
+            images=img_names,
+            est=format_bytes(plan.estimated_bytes),
+            free=format_bytes(max(0, plan.free_after_bytes)),
+            mode=t("step3.mode_dry") if cfg.dry_run else t("step3.mode_real"),
+        )
         if plan.errors:
-            lines.append("")
-            lines.extend(f"⚠ {e}" for e in plan.errors)
+            text += "\n\n" + "\n".join(f"⚠ {e}" for e in plan.errors)
 
-        self.easy_summary_lbl.configure(text="\n".join(lines))
-        self.btn_build_easy.configure_button(text="生成演练方案" if cfg.dry_run else "开始制作")
+        self.easy_summary_lbl.configure(text=text)
+        self.btn_build_easy.configure_button(text=t("nav.dry_run_build") if cfg.dry_run else t("nav.start_build"))
 
         if plan.uses_ventoy and self.secure_boot_var.get():
             self.easy_cert_card.pack(fill="x", pady=(0, 2))
@@ -548,58 +501,45 @@ class USBStudioApp(tk.Tk):
             self.easy_cert_card.pack_forget()
 
     # ------------------------------------------------------------------
-    # Advanced Mode ("高级版") — Complete Modern Sidebar Workspace
+    # Advanced Mode
     # ------------------------------------------------------------------
     def _build_advanced_view(self, parent: tk.Frame) -> None:
         f = self.f
-        shell = tk.Frame(parent, bg=BG)
+        shell = tk.Frame(parent, bg=w.BG)
         shell.pack(fill="both", expand=True)
 
-        # Left sidebar
-        side_card = RoundedCard(shell, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=10, pady=12)
+        side_card = RoundedCard(shell, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=10, pady=12, expand_height=True)
         side_card.pack(side="left", fill="y", padx=(0, 14))
         side_card.configure(width=185)
         side = side_card.body
 
-        tk.Label(side, text="高级配置", bg=SURFACE, fg=TEXT_MUTED, font=(f, 8, "bold"), padx=10).pack(anchor="w", pady=(0, 8))
+        tk.Label(side, text=t("adv.title"), bg=w.SURFACE, fg=w.TEXT_MUTED, font=(f, 8, "bold"), padx=10).pack(anchor="w", pady=(0, 8))
         self.adv_nav_btns: dict[str, RoundedButton] = {}
         nav_items = [
-            ("device", "设备与功能"),
-            ("partition", "分区与格式"),
-            ("images", "镜像与校验"),
-            ("portable", "随身系统"),
-            ("ventoy", "引导与证书"),
-            ("plan", "方案与执行"),
+            ("device", t("adv.sec_device")),
+            ("partition", t("adv.sec_partition")),
+            ("images", t("adv.sec_images")),
+            ("portable", t("adv.sec_portable")),
+            ("ventoy", t("adv.sec_ventoy")),
+            ("plan", t("adv.sec_plan")),
         ]
         for key, label in nav_items:
             btn = RoundedButton(
-                side,
-                label,
-                lambda k=key: self._select_adv_section(k),
-                variant="primary" if key == "device" else "subtle",
-                bg_outer=SURFACE,
-                padx=12,
-                pady=8,
-                width=155,
+                side, label, lambda k=key: self._select_adv_section(k), variant="primary" if key == "device" else "subtle", bg_outer=w.SURFACE, padx=12, pady=8, width=155
             )
             btn.pack(fill="x", pady=(0, 5))
             self.adv_nav_btns[key] = btn
 
-        # Right content area
-        right_col = tk.Frame(shell, bg=BG)
+        right_col = tk.Frame(shell, bg=w.BG)
         right_col.pack(side="left", fill="both", expand=True)
 
-        # Bottom action bar in Advanced mode (packed FIRST so it never clips)
-        bottom = tk.Frame(right_col, bg=BG)
+        bottom = tk.Frame(right_col, bg=w.BG)
         bottom.pack(fill="x", side="bottom", pady=(12, 0))
 
-        self.adv_stage = tk.Frame(right_col, bg=BG)
+        self.adv_stage = tk.Frame(right_col, bg=w.BG)
         self.adv_stage.pack(fill="both", expand=True)
 
-        self.adv_panels: dict[str, tk.Frame] = {}
-        for key, _ in nav_items:
-            self.adv_panels[key] = tk.Frame(self.adv_stage, bg=BG)
-
+        self.adv_panels: dict[str, tk.Frame] = {key: tk.Frame(self.adv_stage, bg=w.BG) for key, _ in nav_items}
         self._build_adv_device(self.adv_panels["device"])
         self._build_adv_partition(self.adv_panels["partition"])
         self._build_adv_images(self.adv_panels["images"])
@@ -607,98 +547,79 @@ class USBStudioApp(tk.Tk):
         self._build_adv_ventoy(self.adv_panels["ventoy"])
         self._build_adv_plan(self.adv_panels["plan"])
 
-        RoundedButton(
-            bottom, "← 返回简易版", lambda: self._switch_ui_mode("easy"), variant="secondary", bg_outer=BG, padx=14, pady=7
-        ).pack(side="left")
-        RoundedButton(
-            bottom, "恢复默认", self._confirm_reset_defaults, variant="danger", bg_outer=BG, padx=12, pady=7
-        ).pack(side="left", padx=(8, 0))
-
+        RoundedButton(bottom, t("nav.back_easy"), lambda: self._switch_ui_mode("easy"), variant="secondary", bg_outer=w.BG, padx=14, pady=7).pack(side="left")
+        RoundedButton(bottom, t("nav.reset"), self._confirm_reset_defaults, variant="danger", bg_outer=w.BG, padx=12, pady=7).pack(side="left", padx=(8, 0))
         self.adv_status_var = tk.StringVar(value="")
-        tk.Label(bottom, textvariable=self.adv_status_var, bg=BG, fg=TEXT_SECONDARY, font=(f, 8)).pack(side="left", padx=14)
-        self.btn_build_adv = RoundedButton(
-            bottom, "开始制作", self._start_build, variant="primary", bg_outer=BG, padx=22, pady=8, bold=True
-        )
+        tk.Label(bottom, textvariable=self.adv_status_var, bg=w.BG, fg=w.TEXT_SECONDARY, font=(f, 8)).pack(side="left", padx=14)
+        self.btn_build_adv = RoundedButton(bottom, t("nav.start_build"), self._start_build, variant="primary", bg_outer=w.BG, padx=22, pady=8, bold=True)
         self.btn_build_adv.pack(side="right")
 
-        self._select_adv_section("device")
-
     def _adv_card(self, parent: tk.Misc, title: str) -> tk.Frame:
-        card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=14)
+        card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=18, pady=14)
         card.pack(fill="x", pady=(0, 12))
-        tk.Label(card.body, text=title, bg=SURFACE, fg=TEXT, font=(self.f, 10, "bold")).pack(anchor="w", pady=(0, 10))
+        tk.Label(card.body, text=title, bg=w.SURFACE, fg=w.TEXT, font=(self.f, 10, "bold")).pack(anchor="w", pady=(0, 10))
         return card.body
 
     def _build_adv_device(self, parent: tk.Frame) -> None:
         f = self.f
-        b1 = self._adv_card(parent, "目标存储设备")
-        row = tk.Frame(b1, bg=SURFACE)
+        b1 = self._adv_card(parent, t("adv.device_card"))
+        row = tk.Frame(b1, bg=w.SURFACE)
         row.pack(fill="x", pady=(0, 8))
         self.adv_dev_combo = ttk.Combobox(row, textvariable=self.device_combo_var, state="readonly", style="Minimal.TCombobox")
         self.adv_dev_combo.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.adv_dev_combo.bind("<<ComboboxSelected>>", self._on_device_selected)
-        RoundedButton(row, "刷新", self._refresh_devices, variant="subtle", bg_outer=SURFACE, padx=12, pady=5).pack(side="left")
+        RoundedButton(row, t("usb.refresh"), self._refresh_devices, variant="subtle", bg_outer=w.SURFACE, padx=12, pady=5).pack(side="left")
         tk.Checkbutton(
-            b1,
-            text="显示非 USB / 内部磁盘（危险，仅只读排查用）",
-            variable=self.allow_non_usb_var,
-            command=self._refresh_devices,
-            bg=SURFACE,
-            fg=TEXT_SECONDARY,
-            activebackground=SURFACE,
-            font=(f, 9),
+            b1, text=t("adv.show_non_usb"), variable=self.allow_non_usb_var, command=self._refresh_devices,
+            bg=w.SURFACE, fg=w.TEXT_SECONDARY, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
         ).pack(anchor="w")
 
-        b2 = self._adv_card(parent, "功能自由组合")
+        b2 = self._adv_card(parent, t("adv.features_card"))
         for var, txt in [
-            (self.feat_multiboot_var, "多系统安装（Ventoy 隐藏引导 + /ISO/ 菜单）"),
-            (self.feat_portable_var, "随身系统（Linux 持久化 / Windows VHDX / Windows To Go）"),
-            (self.feat_storage_var, "日常纯资料存储（保留/创建资料区，单选时格式化为普通数据盘）"),
+            (self.feat_multiboot_var, t("adv.feat_multiboot")),
+            (self.feat_portable_var, t("adv.feat_portable")),
+            (self.feat_storage_var, t("adv.feat_storage")),
         ]:
             tk.Checkbutton(
-                b2, text=txt, variable=var, command=self._on_features_changed, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)
+                b2, text=txt, variable=var, command=self._on_features_changed,
+                bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
             ).pack(anchor="w", pady=3)
 
     def _build_adv_partition(self, parent: tk.Frame) -> None:
         f = self.f
-        b1 = self._adv_card(parent, "分区与文件系统")
-        grid = tk.Frame(b1, bg=SURFACE)
+        b1 = self._adv_card(parent, t("adv.partition_card"))
+        grid = tk.Frame(b1, bg=w.SURFACE)
         grid.pack(fill="x")
 
         items = [
-            ("分区表格式", ttk.Combobox(grid, textvariable=self.partition_var, values=["GPT", "MBR"], state="readonly", style="Minimal.TCombobox", width=16)),
-            ("文件系统", ttk.Combobox(grid, textvariable=self.fs_var, values=[x.value for x in FileSystemType], state="readonly", style="Minimal.TCombobox", width=16)),
-            ("分区卷标", tk.Entry(grid, textvariable=self.label_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=18)),
-            ("末尾保留空间 (MB)", tk.Entry(grid, textvariable=self.reserve_mb_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=18)),
-            ("日常资料目录名", tk.Entry(grid, textvariable=self.storage_dir_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=18)),
-            ("ISO 搜索目录", tk.Entry(grid, textvariable=self.search_root_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=18)),
+            ("GPT / MBR", ttk.Combobox(grid, textvariable=self.partition_var, values=["GPT", "MBR"], state="readonly", style="Minimal.TCombobox", width=16)),
+            ("Filesystem", ttk.Combobox(grid, textvariable=self.fs_var, values=[x.value for x in FileSystemType], state="readonly", style="Minimal.TCombobox", width=16)),
+            ("Volume Label", tk.Entry(grid, textvariable=self.label_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=18)),
+            ("Reserve (MB)", tk.Entry(grid, textvariable=self.reserve_mb_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=18)),
+            ("Storage Dir", tk.Entry(grid, textvariable=self.storage_dir_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=18)),
+            ("ISO Root", tk.Entry(grid, textvariable=self.search_root_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=18)),
         ]
-        for idx, (lbl, w) in enumerate(items):
+        for idx, (lbl, widget) in enumerate(items):
             r, c = divmod(idx, 2)
-            tk.Label(grid, text=lbl, bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9), width=15, anchor="w").grid(row=r, column=c * 2, pady=6, padx=(0, 6))
-            w.grid(row=r, column=c * 2 + 1, sticky="w", pady=6, padx=(0, 20))
+            tk.Label(grid, text=lbl, bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9), width=13, anchor="w").grid(row=r, column=c * 2, pady=6, padx=(0, 6))
+            widget.grid(row=r, column=c * 2 + 1, sticky="w", pady=6, padx=(0, 20))
 
-        b2 = self._adv_card(parent, "写入方式")
+        b2 = self._adv_card(parent, t("adv.write_mode_card"))
         for var, txt in [
-            (self.non_destructive_var, "无损安装模式（保留现有数据写入 Ventoy）"),
-            (self.update_only_var, "仅无损升级已有 Ventoy"),
-            (self.create_storage_dir_var, "在数据区自动创建日常资料目录"),
+            (self.non_destructive_var, "Non-destructive install (/NonDest / -I)"),
+            (self.update_only_var, "Update existing Ventoy only (/U / -u)"),
+            (self.create_storage_dir_var, "Create daily storage folder (/MyFiles/)"),
         ]:
-            tk.Checkbutton(b2, text=txt, variable=var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(
-                anchor="w", pady=3
-            )
+            tk.Checkbutton(
+                b2, text=txt, variable=var, bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9)
+            ).pack(anchor="w", pady=3)
 
     def _build_adv_images(self, parent: tk.Frame) -> None:
-        chk_card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=10, padx=14, pady=8)
+        chk_card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=10, padx=14, pady=8)
         chk_card.pack(fill="x", side="bottom", pady=(10, 0))
         tk.Checkbutton(
-            chk_card.body,
-            text="复制镜像到 U 盘后自动校验 SHA-256 完整性",
-            variable=self.verify_sha_var,
-            bg=SURFACE,
-            fg=TEXT,
-            activebackground=SURFACE,
-            font=(self.f, 9),
+            chk_card.body, text=t("adv.verify_sha"), variable=self.verify_sha_var,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(self.f, 9),
         ).pack(anchor="w")
 
         self.adv_image_hub = UnifiedImageHub(
@@ -706,148 +627,129 @@ class USBStudioApp(tk.Tk):
             image_dir_var=self.image_dir_var,
             images=self.images,
             on_images_changed=self._sync_images_everywhere,
-            bg_outer=BG,
+            bg_outer=w.BG,
             show_sha_tools=True,
         )
         self.adv_image_hub.pack(fill="both", expand=True)
 
     def _build_adv_portable(self, parent: tk.Frame) -> None:
         f = self.f
-        b1 = self._adv_card(parent, "Linux Live 持久化 (Persistence)")
+        b1 = self._adv_card(parent, "Linux Live Persistence")
         tk.Checkbutton(
-            b1,
-            text="启用 Linux 持久化镜像（需勾选「随身系统」）",
-            variable=self.persist_enabled_var,
-            command=self._on_features_changed,
-            bg=SURFACE,
-            fg=TEXT,
-            activebackground=SURFACE,
-            font=(f, 9),
+            b1, text="Enable persistence image (.dat)", variable=self.persist_enabled_var, command=self._on_features_changed,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
         ).pack(anchor="w", pady=(0, 8))
 
-        pgrid = tk.Frame(b1, bg=SURFACE)
+        pgrid = tk.Frame(b1, bg=w.SURFACE)
         pgrid.pack(fill="x")
-        tk.Label(pgrid, text="容量 (MB)", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).grid(row=0, column=0, sticky="w", pady=4)
-        tk.Entry(pgrid, textvariable=self.persist_mb_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=12).grid(row=0, column=1, sticky="w", padx=(6, 18))
-        tk.Label(pgrid, text="文件系统", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).grid(row=0, column=2, sticky="w")
+        tk.Label(pgrid, text="Size (MB)", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).grid(row=0, column=0, sticky="w", pady=4)
+        tk.Entry(pgrid, textvariable=self.persist_mb_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=12).grid(row=0, column=1, sticky="w", padx=(6, 18))
+        tk.Label(pgrid, text="FS", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).grid(row=0, column=2, sticky="w")
         ttk.Combobox(pgrid, textvariable=self.persist_fs_var, values=["ext4", "xfs"], state="readonly", style="Minimal.TCombobox", width=10).grid(row=0, column=3, sticky="w", padx=(6, 18))
-        tk.Label(pgrid, text="卷标预设", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).grid(row=1, column=0, sticky="w", pady=6)
+        tk.Label(pgrid, text="Preset", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).grid(row=1, column=0, sticky="w", pady=6)
         ttk.Combobox(pgrid, textvariable=self.persist_preset_var, values=[p.value for p in PersistencePreset], state="readonly", style="Minimal.TCombobox", width=14).grid(row=1, column=1, sticky="w", padx=(6, 18))
-        tk.Label(pgrid, text="自定义卷标", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).grid(row=1, column=2, sticky="w")
-        tk.Entry(pgrid, textvariable=self.persist_custom_label_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=14).grid(row=1, column=3, sticky="w", padx=6)
-
+        tk.Label(pgrid, text="Custom Label", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).grid(row=1, column=2, sticky="w")
+        tk.Entry(pgrid, textvariable=self.persist_custom_label_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=14).grid(row=1, column=3, sticky="w", padx=6)
         tk.Checkbutton(
-            b1, text="开机自动挂载持久化（autosel=1）", variable=self.persist_autosel_var, bg=SURFACE, fg=TEXT_SECONDARY, activebackground=SURFACE, font=(f, 9)
+            b1, text="Auto-select persistence at boot (autosel=1)", variable=self.persist_autosel_var,
+            bg=w.SURFACE, fg=w.TEXT_SECONDARY, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
         ).pack(anchor="w", pady=(6, 0))
 
-        b2 = self._adv_card(parent, "Windows 随身运行")
+        b2 = self._adv_card(parent, "Windows Portable OS")
         for m in WindowsPortableMode:
             tk.Radiobutton(
-                b2,
-                text=m.label_zh,
-                variable=self.win_mode_var,
-                value=m.value,
-                command=self._sync_easy_win_combo_from_var,
-                bg=SURFACE,
-                fg=TEXT,
-                activebackground=SURFACE,
-                font=(f, 9),
+                b2, text=m.label_zh, variable=self.win_mode_var, value=m.value, command=self._sync_easy_win_combo_from_var,
+                bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
             ).pack(anchor="w", pady=2)
 
-        wrow = tk.Frame(b2, bg=SURFACE)
+        wrow = tk.Frame(b2, bg=w.SURFACE)
         wrow.pack(fill="x", pady=(8, 4))
-        tk.Label(wrow, text="VHDX 容量 (GB)", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left")
-        tk.Entry(wrow, textvariable=self.vhd_gb_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=8).pack(side="left", padx=(6, 16))
-        tk.Label(wrow, text="镜像 Index", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left")
-        tk.Entry(wrow, textvariable=self.wim_index_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=6).pack(side="left", padx=(6, 16))
-        tk.Checkbutton(wrow, text="动态扩展 VHDX", variable=self.vhd_dynamic_var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(side="left")
+        tk.Label(wrow, text="VHDX (GB)", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left")
+        tk.Entry(wrow, textvariable=self.vhd_gb_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=8).pack(side="left", padx=(6, 16))
+        tk.Label(wrow, text="Index", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left")
+        tk.Entry(wrow, textvariable=self.wim_index_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=6).pack(side="left", padx=(6, 16))
+        tk.Checkbutton(
+            wrow, text="Dynamic VHDX", variable=self.vhd_dynamic_var,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
+        ).pack(side="left")
 
-        wrow2 = tk.Frame(b2, bg=SURFACE)
+        wrow2 = tk.Frame(b2, bg=w.SURFACE)
         wrow2.pack(fill="x", pady=(6, 0))
-        tk.Checkbutton(wrow2, text="绕过 Win11 TPM/内存检查", variable=self.win11_bypass_var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(side="left", padx=(0, 14))
-        tk.Checkbutton(wrow2, text="跳过强制联网登录 (BypassNRO)", variable=self.win11_nro_var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(side="left")
-        RoundedButton(wrow2, "导出 PS1 脚本", self._export_win_scripts, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
+        tk.Checkbutton(
+            wrow2, text="Bypass Win11 TPM/RAM", variable=self.win11_bypass_var,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
+        ).pack(side="left", padx=(0, 14))
+        tk.Checkbutton(
+            wrow2, text="BypassNRO", variable=self.win11_nro_var,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
+        ).pack(side="left")
+        RoundedButton(wrow2, t("adv.export_ps1"), self._export_win_scripts, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
 
     def _build_adv_ventoy(self, parent: tk.Frame) -> None:
         f = self.f
-        b1 = self._adv_card(parent, "Ventoy 菜单与安全启动")
-        r1 = tk.Frame(b1, bg=SURFACE)
+        b1 = self._adv_card(parent, "Ventoy & Secure Boot")
+        r1 = tk.Frame(b1, bg=w.SURFACE)
         r1.pack(fill="x", pady=(0, 6))
         for var, txt in [
-            (self.secure_boot_var, "启用 Secure Boot 支持"),
-            (self.tree_view_var, "树形目录菜单"),
-            (self.filter_dot_var, "过滤 ._ 文件"),
-            (self.copy_guide_var, "写入证书说明.txt"),
+            (self.secure_boot_var, "Secure Boot"),
+            (self.tree_view_var, "TreeView"),
+            (self.filter_dot_var, "Filter ._"),
+            (self.copy_guide_var, "Write Guide .txt"),
         ]:
-            tk.Checkbutton(r1, text=txt, variable=var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(
-                side="left", padx=(0, 12)
-            )
+            tk.Checkbutton(
+                r1, text=txt, variable=var, bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9)
+            ).pack(side="left", padx=(0, 14))
 
-        r2 = tk.Frame(b1, bg=SURFACE)
+        r2 = tk.Frame(b1, bg=w.SURFACE)
         r2.pack(fill="x", pady=4)
-        tk.Label(r2, text="菜单语言", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left")
-        ttk.Combobox(r2, textvariable=self.menu_lang_var, values=["zh_CN", "en_US", "ja_JP"], style="Minimal.TCombobox", width=10).pack(
-            side="left", padx=(6, 16)
-        )
-        tk.Label(r2, text="超时启动 (秒)", bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9)).pack(side="left")
-        tk.Entry(r2, textvariable=self.timeout_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=8).pack(
-            side="left", padx=(6, 16)
-        )
-        RoundedButton(r2, "检查证书", self._open_cert_dialog, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
-            side="right"
-        )
+        tk.Label(r2, text="Menu Lang", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left")
+        ttk.Combobox(r2, textvariable=self.menu_lang_var, values=["zh_CN", "en_US", "ja_JP"], style="Minimal.TCombobox", width=10).pack(side="left", padx=(6, 16))
+        tk.Label(r2, text="Timeout (s)", bg=w.SURFACE, fg=w.TEXT_SECONDARY, font=(f, 9)).pack(side="left")
+        tk.Entry(r2, textvariable=self.timeout_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER, width=8).pack(side="left", padx=(6, 16))
+        RoundedButton(r2, t("adv.check_cert"), self._open_cert_dialog, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
 
-        r3 = tk.Frame(b1, bg=SURFACE)
+        r3 = tk.Frame(b1, bg=w.SURFACE)
         r3.pack(fill="x", pady=(6, 0))
-        tk.Checkbutton(r3, text="自动下载最新 Ventoy", variable=self.auto_dl_ventoy_var, bg=SURFACE, fg=TEXT, activebackground=SURFACE, font=(f, 9)).pack(
-            side="left", padx=(0, 10)
-        )
-        tk.Entry(r3, textvariable=self.ventoy_dir_var, font=(f, 9), bg=SURFACE_ALT, relief="flat", highlightthickness=1, highlightbackground=BORDER).pack(
+        tk.Checkbutton(
+            r3, text="Auto-fetch Ventoy", variable=self.auto_dl_ventoy_var,
+            bg=w.SURFACE, fg=w.TEXT, selectcolor=w.SURFACE_ALT, activebackground=w.SURFACE, activeforeground=w.TEXT, font=(f, 9),
+        ).pack(side="left", padx=(0, 10))
+        tk.Entry(r3, textvariable=self.ventoy_dir_var, font=(f, 9), bg=w.SURFACE_ALT, fg=w.TEXT, insertbackground=w.TEXT, relief="flat", highlightthickness=1, highlightbackground=w.BORDER).pack(
             side="left", fill="x", expand=True, padx=(0, 6), ipady=3
         )
-        RoundedButton(r3, "浏览", self._pick_ventoy_dir, variant="subtle", bg_outer=SURFACE, padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 6))
-        RoundedButton(r3, "下载 Ventoy", self._download_ventoy_now, variant="secondary", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(side="left")
+        RoundedButton(r3, t("settings.browse"), self._pick_ventoy_dir, variant="subtle", bg_outer=w.SURFACE, padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 6))
+        RoundedButton(r3, t("adv.download_ventoy"), self._download_ventoy_now, variant="secondary", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="left")
 
-        jcard = RoundedCard(
-            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12, expand_height=True
-        )
+        jcard = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=18, pady=12, expand_height=True)
         jcard.pack(fill="both", expand=True)
-        jtop = tk.Frame(jcard.body, bg=SURFACE)
+        jtop = tk.Frame(jcard.body, bg=w.SURFACE)
         jtop.pack(fill="x", pady=(0, 6))
-        tk.Label(jtop, text="ventoy.json 预览", bg=SURFACE, fg=TEXT, font=(f, 10, "bold")).pack(side="left")
-        RoundedButton(jtop, "导出 JSON", self._export_ventoy_json, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
-            side="right"
-        )
-        RoundedButton(jtop, "刷新", self._refresh_plan_and_json, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
-            side="right", padx=(0, 6)
-        )
-        jwrap = tk.Frame(jcard.body, bg=SURFACE_ALT)
+        tk.Label(jtop, text="ventoy.json", bg=w.SURFACE, fg=w.TEXT, font=(f, 10, "bold")).pack(side="left")
+        RoundedButton(jtop, t("adv.export_json"), self._export_ventoy_json, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
+        RoundedButton(jtop, t("adv.refresh_check"), self._refresh_plan_and_json, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="right", padx=(0, 6))
+        jwrap = tk.Frame(jcard.body, bg=w.SURFACE_ALT)
         jwrap.pack(fill="both", expand=True)
         self.json_preview = tk.Text(
-            jwrap, height=8, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
+            jwrap, height=8, font=("DejaVu Sans Mono", 9), bg=w.SURFACE_ALT, fg=w.TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
         )
-        jsb = ModernScrollbar(jwrap, self.json_preview.yview, bg=SURFACE_ALT, width=8)
+        jsb = ModernScrollbar(jwrap, self.json_preview.yview, bg=w.SURFACE_ALT, width=8)
         self.json_preview.configure(yscrollcommand=jsb.set)
         self.json_preview.pack(side="left", fill="both", expand=True)
         jsb.pack(side="right", fill="y", padx=(2, 0))
 
     def _build_adv_plan(self, parent: tk.Frame) -> None:
-        card = RoundedCard(
-            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=14, expand_height=True
-        )
+        card = RoundedCard(parent, bg_outer=w.BG, fill=w.SURFACE, outline=w.BORDER, radius=14, padx=18, pady=14, expand_height=True)
         card.pack(fill="both", expand=True)
-        top = tk.Frame(card.body, bg=SURFACE)
+        top = tk.Frame(card.body, bg=w.SURFACE)
         top.pack(fill="x", pady=(0, 8))
-        tk.Label(top, text="构建方案与安全检查", bg=SURFACE, fg=TEXT, font=(self.f, 10, "bold")).pack(side="left")
-        RoundedButton(top, "刷新检查", self._refresh_plan_and_json, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
-            side="right"
-        )
-        pwrap = tk.Frame(card.body, bg=SURFACE_ALT)
+        tk.Label(top, text=t("adv.plan_title"), bg=w.SURFACE, fg=w.TEXT, font=(self.f, 10, "bold")).pack(side="left")
+        RoundedButton(top, t("adv.refresh_check"), self._refresh_plan_and_json, variant="subtle", bg_outer=w.SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
+        pwrap = tk.Frame(card.body, bg=w.SURFACE_ALT)
         pwrap.pack(fill="both", expand=True)
         self.plan_text = tk.Text(
-            pwrap, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
+            pwrap, font=("DejaVu Sans Mono", 9), bg=w.SURFACE_ALT, fg=w.TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
         )
-        psb = ModernScrollbar(pwrap, self.plan_text.yview, bg=SURFACE_ALT, width=8)
+        psb = ModernScrollbar(pwrap, self.plan_text.yview, bg=w.SURFACE_ALT, width=8)
         self.plan_text.configure(yscrollcommand=psb.set)
         self.plan_text.pack(side="left", fill="both", expand=True)
         psb.pack(side="right", fill="y", padx=(2, 0))
@@ -865,7 +767,7 @@ class USBStudioApp(tk.Tk):
             self._refresh_plan_and_json()
 
     # ------------------------------------------------------------------
-    # Mode Switching, Feature State & Async Device Detection
+    # State Sync, Devices & Settings
     # ------------------------------------------------------------------
     def _switch_ui_mode(self, mode: str) -> None:
         self.ui_mode_var.set(mode)
@@ -886,20 +788,12 @@ class USBStudioApp(tk.Tk):
 
     def _on_easy_win_combo_changed(self, _event=None) -> None:
         idx = self.easy_win_combo.current()
-        mapping = {
-            0: WindowsPortableMode.NONE.value,
-            1: WindowsPortableMode.VHD_VENTOY.value,
-            2: WindowsPortableMode.WTG_DIRECT.value,
-        }
+        mapping = {0: WindowsPortableMode.NONE.value, 1: WindowsPortableMode.VHD_VENTOY.value, 2: WindowsPortableMode.WTG_DIRECT.value}
         self.win_mode_var.set(mapping.get(idx, WindowsPortableMode.NONE.value))
         self._on_features_changed()
 
     def _sync_easy_win_combo_from_var(self) -> None:
-        rev = {
-            WindowsPortableMode.NONE.value: 0,
-            WindowsPortableMode.VHD_VENTOY.value: 1,
-            WindowsPortableMode.WTG_DIRECT.value: 2,
-        }
+        rev = {WindowsPortableMode.NONE.value: 0, WindowsPortableMode.VHD_VENTOY.value: 1, WindowsPortableMode.WTG_DIRECT.value: 2}
         self.easy_win_combo.current(rev.get(self.win_mode_var.get(), 0))
         self._on_features_changed()
 
@@ -916,12 +810,12 @@ class USBStudioApp(tk.Tk):
 
         for var, card, widgets in self.feature_cards:
             active = var.get()
-            fill = ACCENT_SOFT if active else SURFACE
-            outline = ACCENT_BORDER if active else BORDER
+            fill = w.ACCENT_SOFT if active else w.SURFACE
+            outline = w.ACCENT_BORDER if active else w.BORDER
             card.set_style(fill=fill, outline=outline, border_width=2 if active else 1)
-            for w in widgets:
+            for widget in widgets:
                 try:
-                    w.configure(bg=fill)
+                    widget.configure(bg=fill)
                 except tk.TclError:
                     pass
 
@@ -932,20 +826,15 @@ class USBStudioApp(tk.Tk):
 
         has_conflict = feat.multiboot and feat.portable and win_mode == WindowsPortableMode.WTG_DIRECT
         if not feat.any_selected:
-            fill, outline, fg = DANGER_BG, DANGER_BORDER, DANGER
-            msg = "请至少勾选一项功能"
+            fill, outline, fg, msg = w.DANGER_BG, w.DANGER_BORDER, w.DANGER, t("combo.none")
         elif has_conflict:
-            fill, outline, fg = DANGER_BG, DANGER_BORDER, DANGER
-            msg = "冲突：Windows To Go 无法与「多系统安装」共存，请改选 VHDX 或取消多系统"
+            fill, outline, fg, msg = w.DANGER_BG, w.DANGER_BORDER, w.DANGER, t("combo.conflict")
         elif feat.is_storage_only:
-            fill, outline, fg = WARN_BG, WARN_BORDER, WARN
-            msg = "纯资料模式：直接格式化为普通 U 盘，不写入引导分区"
+            fill, outline, fg, msg = w.WARN_BG, w.WARN_BORDER, w.WARN, t("combo.storage_only")
         elif feat.multiboot and feat.portable and feat.storage:
-            fill, outline, fg = SUCCESS_BG, SUCCESS_BORDER, SUCCESS
-            msg = "已组合：多系统安装 + 随身系统 + 日常纯资料（全能盘）"
+            fill, outline, fg, msg = w.SUCCESS_BG, w.SUCCESS_BORDER, w.SUCCESS, t("combo.all")
         else:
-            fill, outline, fg = SUCCESS_BG, SUCCESS_BORDER, SUCCESS
-            msg = f"已组合：{feat.summary_zh}"
+            fill, outline, fg, msg = w.SUCCESS_BG, w.SUCCESS_BORDER, w.SUCCESS, t("combo.custom", summary=feat.summary_zh)
 
         self.combo_card.set_style(fill=fill, outline=outline)
         self.combo_banner_lbl.configure(bg=fill, fg=fg)
@@ -958,13 +847,12 @@ class USBStudioApp(tk.Tk):
             self._refresh_easy_summary()
 
     def _refresh_devices(self) -> None:
-        """Run USB device detection in a background thread (zero UI freeze, zero PowerShell flash)."""
         self._detect_seq += 1
         seq = self._detect_seq
         include_non_usb = self.allow_non_usb_var.get()
         demo = self.demo_var.get()
-        self.easy_dev_status_var.set("检测中...")
-        self.easy_dev_status_lbl.configure(fg=TEXT_SECONDARY)
+        self.easy_dev_status_var.set(t("usb.detecting"))
+        self.easy_dev_status_lbl.configure(fg=w.TEXT_SECONDARY)
 
         def worker() -> None:
             found = detect_usb_devices(include_non_usb=include_non_usb, demo=demo)
@@ -978,13 +866,18 @@ class USBStudioApp(tk.Tk):
         self.easy_dev_combo["values"] = names
         self.adv_dev_combo["values"] = names
         if names:
-            self.easy_dev_combo.current(0)
-            self.adv_dev_combo.current(0)
+            prev = self.device_combo_var.get()
+            if prev in names:
+                idx = names.index(prev)
+            else:
+                idx = 0
+            self.easy_dev_combo.current(idx)
+            self.adv_dev_combo.current(idx)
             self._on_device_selected()
         else:
             self.device_combo_var.set("")
-            self.easy_dev_status_var.set("未检测到 U 盘（可在「设置」开演示模式）")
-            self.easy_dev_status_lbl.configure(fg=WARN)
+            self.easy_dev_status_var.set(t("usb.not_found"))
+            self.easy_dev_status_lbl.configure(fg=w.WARN)
 
     def _selected_device(self) -> USBDevice | None:
         cur = self.device_combo_var.get()
@@ -1001,24 +894,23 @@ class USBStudioApp(tk.Tk):
         if not dev:
             return
         if dev.is_system_disk:
-            self.easy_dev_status_var.set("系统盘（已锁定）")
-            self.easy_dev_status_lbl.configure(fg=DANGER)
+            self.easy_dev_status_var.set(t("usb.system_locked"))
+            self.easy_dev_status_lbl.configure(fg=w.DANGER)
         elif dev.has_ventoy:
-            self.easy_dev_status_var.set(f"已装 Ventoy · {dev.size_gb:.1f} GB")
-            self.easy_dev_status_lbl.configure(fg=SUCCESS)
+            self.easy_dev_status_var.set(t("usb.ventoy_ready", size=dev.size_gb))
+            self.easy_dev_status_lbl.configure(fg=w.SUCCESS)
         else:
-            self.easy_dev_status_var.set(f"已就绪 · {dev.size_gb:.1f} GB")
-            self.easy_dev_status_lbl.configure(fg=TEXT_SECONDARY)
+            self.easy_dev_status_var.set(t("usb.ready", size=dev.size_gb))
+            self.easy_dev_status_lbl.configure(fg=w.TEXT_SECONDARY)
         if self.easy_step == 3:
             self._refresh_easy_summary()
 
-    # ------------------------------------------------------------------
-    # Settings & Reset Defaults
-    # ------------------------------------------------------------------
     def _open_settings_dialog(self) -> None:
         SettingsDialog(
             self,
             ui_mode=self.ui_mode_var.get(),
+            theme_mode=self.theme_mode_var.get(),
+            language=self.language_var.get(),
             demo_mode=self.demo_var.get(),
             dry_run=self.dry_run_var.get(),
             image_dir=self.image_dir_var.get(),
@@ -1027,26 +919,39 @@ class USBStudioApp(tk.Tk):
             on_reset=self._reset_all_defaults,
         )
 
-    def _apply_settings(self, ui_mode: str, demo: bool, dry_run: bool, img_dir: str, out_dir: str) -> None:
+    def _apply_settings(
+        self, ui_mode: str, theme_mode: str, language: str, demo: bool, dry_run: bool, img_dir: str, out_dir: str
+    ) -> None:
         prev_demo = self.demo_var.get()
+        need_rebuild = (theme_mode != self.theme_mode_var.get()) or (language != self.language_var.get())
+
+        self.theme_mode_var.set(theme_mode)
+        self.language_var.set(language)
+        self.ui_mode_var.set(ui_mode)
         self.demo_var.set(demo)
         self.dry_run_var.set(dry_run)
         if img_dir:
             self.image_dir_var.set(img_dir)
         if out_dir:
             self.output_dir_var.set(out_dir)
-        self._switch_ui_mode(ui_mode)
+
+        if need_rebuild:
+            self._rebuild_ui()
+        else:
+            self._switch_ui_mode(ui_mode)
         if prev_demo != demo:
             self._refresh_devices()
         elif self.easy_step == 3:
             self._refresh_easy_summary()
 
     def _confirm_reset_defaults(self) -> None:
-        if messagebox.askyesno("恢复默认", "确定将所有设置恢复为默认状态吗？", parent=self):
+        if messagebox.askyesno(t("settings.reset"), "Reset all settings to defaults?", parent=self):
             self._reset_all_defaults()
-            messagebox.showinfo("已重置", "所有设置已恢复默认。", parent=self)
 
     def _reset_all_defaults(self) -> dict:
+        self.theme_mode_var.set("auto")
+        self.language_var.set(DEFAULT_LANG)
+        self.ui_mode_var.set("easy")
         self.allow_non_usb_var.set(False)
         self.demo_var.set(False)
         self.dry_run_var.set(False)
@@ -1082,7 +987,6 @@ class USBStudioApp(tk.Tk):
         self.persist_autosel_var.set(True)
 
         self.win_mode_var.set(WindowsPortableMode.NONE.value)
-        self.easy_win_combo.current(0)
         self.vhd_gb_var.set("64")
         self.vhd_dynamic_var.set(True)
         self.wim_index_var.set("1")
@@ -1095,14 +999,15 @@ class USBStudioApp(tk.Tk):
         self.output_dir_var.set(def_out_dir)
 
         self.images.clear()
-        self._sync_images_everywhere()
-        self._on_features_changed()
         self.easy_step = 1
-        self._switch_ui_mode("easy")
+        self.adv_section = "device"
+        self._rebuild_ui()
         self._refresh_devices()
 
         return {
             "ui_mode": "easy",
+            "theme_mode": "auto",
+            "language": DEFAULT_LANG,
             "demo": False,
             "dry_run": False,
             "image_dir": def_img_dir,
@@ -1110,20 +1015,20 @@ class USBStudioApp(tk.Tk):
         }
 
     # ------------------------------------------------------------------
-    # Dialogs, Helpers & Plan/Build
+    # Dialogs, Helpers & Build Execution
     # ------------------------------------------------------------------
     def _open_cert_dialog(self) -> None:
         SecureBootDialog(self, self._selected_device(), self.secure_boot_var.get())
 
     def _pick_ventoy_dir(self) -> None:
-        d = filedialog.askdirectory(parent=self, title="选择已解压的 Ventoy 目录")
+        d = filedialog.askdirectory(parent=self, title="Ventoy Folder")
         if d:
             self.ventoy_dir_var.set(d)
 
     def _download_ventoy_now(self) -> None:
         dest = get_app_dir() / "tools" / "ventoy"
         os_tag = "windows" if platform.system() == "Windows" else "linux"
-        self.adv_status_var.set("正在下载最新版 Ventoy...")
+        self.adv_status_var.set("Ventoy...")
 
         def worker() -> None:
             try:
@@ -1134,7 +1039,7 @@ class USBStudioApp(tk.Tk):
                 )
                 self.ui_queue.put(("ventoy_done", (str(folder), version)))
             except Exception as exc:
-                self.ui_queue.put(("error_msg", f"下载 Ventoy 失败：{exc}"))
+                self.ui_queue.put(("error_msg", str(exc)))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1147,13 +1052,14 @@ class USBStudioApp(tk.Tk):
             self.log_visible = True
 
     def _append_log(self, msg: str) -> None:
-        self.log_box.insert("end", msg + "\n")
-        self.log_box.see("end")
+        if self.log_box.winfo_exists():
+            self.log_box.insert("end", msg + "\n")
+            self.log_box.see("end")
 
     def _build_config(self) -> BuildConfig:
         dev = self._selected_device()
         if not dev:
-            raise ValueError("请先选择一个目标 U 盘（或在「设置」中开启演示模式）。")
+            raise ValueError(t("step3.no_usb"))
 
         def safe_int(raw: str, default: int = 0) -> int:
             try:
@@ -1221,29 +1127,29 @@ class USBStudioApp(tk.Tk):
         if plan.uses_ventoy and plan.ventoy_config:
             self.json_preview.insert("end", dump_ventoy_json(plan.ventoy_config))
         else:
-            self.json_preview.insert("end", "// 当前功能组合不使用 Ventoy\n")
+            self.json_preview.insert("end", "// No Ventoy config needed for this feature selection.\n")
 
         lines = [
-            f"设备：{config.device.display_name}",
-            f"组合：{config.features.summary_zh}",
-            f"校验：{'通过' if plan.is_valid else '未通过'}",
-            f"空间：预计 {format_bytes(plan.estimated_bytes)} / 剩余 {format_bytes(plan.free_after_bytes)}",
+            f"Device: {config.device.display_name}",
+            f"Features: {config.features.summary_zh}",
+            f"Valid: {plan.is_valid}",
+            f"Space: {format_bytes(plan.estimated_bytes)} / Free ~{format_bytes(plan.free_after_bytes)}",
             "",
-            "执行步骤：",
+            "Steps:",
         ]
         for i, s in enumerate(plan.steps, 1):
             lines.append(f"  {i}. {s}")
-        lines.append("\n目录布局：")
+        lines.append("\nLayout:")
         for line in plan.folder_layout:
             lines.append(f"  {line}")
         if plan.warnings:
-            lines.append("\n提醒：")
-            for w in plan.warnings:
-                lines.append(f"  ! {w}")
+            lines.append("\nWarnings:")
+            for warn_txt in plan.warnings:
+                lines.append(f"  ! {warn_txt}")
         if plan.errors:
-            lines.append("\n错误：")
-            for e in plan.errors:
-                lines.append(f"  X {e}")
+            lines.append("\nErrors:")
+            for err_txt in plan.errors:
+                lines.append(f"  X {err_txt}")
 
         self.plan_text.delete("1.0", "end")
         self.plan_text.insert("end", "\n".join(lines))
@@ -1253,42 +1159,38 @@ class USBStudioApp(tk.Tk):
             cfg = self._build_config()
             plan = generate_build_plan(cfg)
             if not plan.uses_ventoy:
-                messagebox.showinfo("提示", "当前功能组合不使用 Ventoy。", parent=self)
                 return
         except Exception as exc:
-            messagebox.showerror("错误", str(exc), parent=self)
+            messagebox.showerror("Error", str(exc), parent=self)
             return
-        path = filedialog.asksaveasfilename(
-            parent=self, title="导出 ventoy.json", initialfile="ventoy.json", defaultextension=".json"
-        )
+        path = filedialog.asksaveasfilename(parent=self, title="ventoy.json", initialfile="ventoy.json", defaultextension=".json")
         if path:
             Path(path).write_text(dump_ventoy_json(plan.ventoy_config), encoding="utf-8")
-            messagebox.showinfo("已导出", path, parent=self)
+            messagebox.showinfo("Saved", path, parent=self)
 
     def _export_win_scripts(self) -> None:
         try:
             cfg = self._build_config()
             if cfg.windows_portable.mode == WindowsPortableMode.NONE:
-                messagebox.showinfo("提示", "请先选择 VHDX 或 Windows To Go。", parent=self)
                 return
-            d = filedialog.askdirectory(parent=self, title="选择脚本导出目录")
+            d = filedialog.askdirectory(parent=self, title="Export Scripts")
             if not d:
                 return
             paths = write_windows_portable_scripts(cfg, d)
-            messagebox.showinfo("导出成功", "\n".join(str(p) for p in paths), parent=self)
+            messagebox.showinfo("Saved", "\n".join(str(p) for p in paths), parent=self)
         except Exception as exc:
-            messagebox.showerror("导出失败", str(exc), parent=self)
+            messagebox.showerror("Error", str(exc), parent=self)
 
     def _start_build(self) -> None:
         try:
             config = self._build_config()
         except Exception as exc:
-            messagebox.showerror("无法开始", str(exc), parent=self)
+            messagebox.showerror("Error", str(exc), parent=self)
             return
 
         plan = generate_build_plan(config)
         if not plan.is_valid:
-            messagebox.showerror("安全阻止", "\n".join(plan.errors), parent=self)
+            messagebox.showerror("Blocked", "\n".join(plan.errors), parent=self)
             return
 
         if not config.dry_run:
@@ -1299,8 +1201,8 @@ class USBStudioApp(tk.Tk):
                     is_admin = True
                 if not is_admin:
                     if messagebox.askyesno(
-                        "需要管理员权限",
-                        "真实写入 U 盘需要管理员权限（浏览/演练/下载镜像不需要）。\n\n是否立即以管理员身份重新打开 multibooter？",
+                        "Administrator Required",
+                        "Real USB writes require Administrator privileges.\n\nRelaunch MULTIBOOTER as Administrator?",
                         parent=self,
                     ):
                         params = " ".join(f'"{a}"' for a in sys.argv[1:]) if not getattr(sys, "frozen", False) else ""
@@ -1309,12 +1211,10 @@ class USBStudioApp(tk.Tk):
                         ctypes.windll.shell32.ShellExecuteW(None, "runas", target, args, None, 1)
                         self.destroy()
                     return
-            msg = f"即将操作 {config.device.name} ({config.device.size_gb:.1f} GB)\n组合：{config.features.summary_zh}\n\n首次格式化会清空原数据，确认继续吗？"
-            if not messagebox.askyesno("确认写入", msg, icon="warning", parent=self):
+            if not messagebox.askyesno("Confirm", f"{config.device.name} ({config.device.size_gb:.1f} GB)\n{config.features.summary_zh}", icon="warning", parent=self):
                 return
         else:
-            msg = f"将以演练模式生成文件到：\n{config.output_dir}\n\n不会修改物理磁盘。继续吗？"
-            if not messagebox.askyesno("演练确认", msg, parent=self):
+            if not messagebox.askyesno("Dry-Run", f"Output: {config.output_dir}", parent=self):
                 return
 
         self.progress_bar["value"] = 0
@@ -1351,10 +1251,10 @@ class USBStudioApp(tk.Tk):
                 elif kind == "ventoy_done":
                     folder, ver = payload
                     self.ventoy_dir_var.set(folder)
-                    self.adv_status_var.set(f"Ventoy {ver} 已就绪")
-                    messagebox.showinfo("下载完成", f"Ventoy {ver} 已就绪：\n{folder}", parent=self)
+                    self.adv_status_var.set(f"Ventoy {ver}")
+                    messagebox.showinfo("Ventoy", f"{ver}\n{folder}", parent=self)
                 elif kind == "error_msg":
-                    messagebox.showerror("错误", payload, parent=self)
+                    messagebox.showerror("Error", payload, parent=self)
                 elif kind == "build_done":
                     result, sb_on = payload
                     self.btn_build_easy.configure_button(state="normal")
@@ -1364,12 +1264,12 @@ class USBStudioApp(tk.Tk):
                     if result.success:
                         self.progress_bar["value"] = 100
                         if result.uses_ventoy:
-                            if messagebox.askyesno("完成", f"{result.summary}\n\n是否查看安全启动证书导入步骤？", parent=self):
+                            if messagebox.askyesno("Done", f"{result.summary}\n\nOpen Secure Boot guide?", parent=self):
                                 SecureBootDialog(self, self._selected_device(), sb_on)
                         else:
-                            messagebox.showinfo("完成", result.summary, parent=self)
+                            messagebox.showinfo("Done", result.summary, parent=self)
                     else:
-                        messagebox.showerror("失败", result.summary, parent=self)
+                        messagebox.showerror("Failed", result.summary, parent=self)
         except queue.Empty:
             pass
         if self.winfo_exists():

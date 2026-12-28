@@ -1,4 +1,4 @@
 """USB MultiBoot Studio — Cross-platform Ventoy / Live USB / WTG builder."""
 
 __app_name__ = "MULTIBOOTER"
-__version__ = "1.2.2"
+__version__ = "1.3.0"

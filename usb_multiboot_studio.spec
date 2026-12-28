@@ -5,7 +5,7 @@ a = Analysis(
     ["main.py"],
     pathex=["."],
     binaries=[],
-    datas=[],
+    datas=[("usb_studio/locales/*.json", "usb_studio/locales")],
     hiddenimports=[
         "tkinter",
         "tkinter.ttk",

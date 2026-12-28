@@ -1,40 +1,169 @@
-"""Minimalist low-saturation palette, modern rounded widgets, and slim custom scrollbar."""
+"""Minimalist low-saturation light/dark/auto theme, rounded widgets, and slim scrollbar."""
 
 from __future__ import annotations
 
+import os
 import platform
+import subprocess
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
-# Low-saturation modern minimalist palette
-BG = "#F6F7F9"
-SURFACE = "#FFFFFF"
-SURFACE_ALT = "#F1F3F6"
-SURFACE_HOVER = "#E9EDF2"
-BORDER = "#E2E6EC"
-BORDER_ACTIVE = "#7D96B0"
+LIGHT_PALETTE: dict[str, str] = {
+    "BG": "#F6F7F9",
+    "SURFACE": "#FFFFFF",
+    "SURFACE_ALT": "#F1F3F6",
+    "SURFACE_HOVER": "#E9EDF2",
+    "BORDER": "#E2E6EC",
+    "BORDER_ACTIVE": "#7D96B0",
+    "ACCENT": "#4F6D8A",
+    "ACCENT_HOVER": "#3F5973",
+    "ACCENT_SOFT": "#EEF3F8",
+    "ACCENT_BORDER": "#C8D5E3",
+    "SUCCESS": "#3B7A57",
+    "SUCCESS_BG": "#EEF5F1",
+    "SUCCESS_BORDER": "#C6DEC9",
+    "WARN": "#9A6B2F",
+    "WARN_BG": "#FAF4EC",
+    "WARN_BORDER": "#E7D6BE",
+    "DANGER": "#A84A4A",
+    "DANGER_BG": "#FAF0F0",
+    "DANGER_BORDER": "#E6C9C9",
+    "TEXT": "#1E293B",
+    "TEXT_SECONDARY": "#64748B",
+    "TEXT_MUTED": "#94A3B8",
+    "SCROLL_THUMB": "#CBD5E1",
+    "SCROLL_HOVER": "#94A3B8",
+    "DISABLED_BG": "#E9ECEF",
+    "DISABLED_BORDER": "#DCE1E8",
+}
 
-ACCENT = "#4F6D8A"
-ACCENT_HOVER = "#3F5973"
-ACCENT_SOFT = "#EEF3F8"
-ACCENT_BORDER = "#C8D5E3"
+DARK_PALETTE: dict[str, str] = {
+    "BG": "#14171C",
+    "SURFACE": "#1C2128",
+    "SURFACE_ALT": "#232933",
+    "SURFACE_HOVER": "#2B3340",
+    "BORDER": "#303846",
+    "BORDER_ACTIVE": "#6C8EAE",
+    "ACCENT": "#6C8EAE",
+    "ACCENT_HOVER": "#7FA0BF",
+    "ACCENT_SOFT": "#223040",
+    "ACCENT_BORDER": "#3E546B",
+    "SUCCESS": "#6AA884",
+    "SUCCESS_BG": "#1C2B23",
+    "SUCCESS_BORDER": "#2E4A3A",
+    "WARN": "#C99B5B",
+    "WARN_BG": "#2B2419",
+    "WARN_BORDER": "#4A3C26",
+    "DANGER": "#CC7474",
+    "DANGER_BG": "#2D1E1E",
+    "DANGER_BORDER": "#4F3131",
+    "TEXT": "#E6EAF0",
+    "TEXT_SECONDARY": "#9AA5B4",
+    "TEXT_MUTED": "#6B7685",
+    "SCROLL_THUMB": "#3C4656",
+    "SCROLL_HOVER": "#556378",
+    "DISABLED_BG": "#222730",
+    "DISABLED_BORDER": "#2F3745",
+}
 
-SUCCESS = "#3B7A57"
-SUCCESS_BG = "#EEF5F1"
-SUCCESS_BORDER = "#C6DEC9"
+_theme_mode = "auto"  # "auto" | "light" | "dark"
+_resolved_theme = "light"
 
-WARN = "#9A6B2F"
-WARN_BG = "#FAF4EC"
-WARN_BORDER = "#E7D6BE"
+# Module-level color constants (refreshed in-place by apply_theme)
+BG = LIGHT_PALETTE["BG"]
+SURFACE = LIGHT_PALETTE["SURFACE"]
+SURFACE_ALT = LIGHT_PALETTE["SURFACE_ALT"]
+SURFACE_HOVER = LIGHT_PALETTE["SURFACE_HOVER"]
+BORDER = LIGHT_PALETTE["BORDER"]
+BORDER_ACTIVE = LIGHT_PALETTE["BORDER_ACTIVE"]
+ACCENT = LIGHT_PALETTE["ACCENT"]
+ACCENT_HOVER = LIGHT_PALETTE["ACCENT_HOVER"]
+ACCENT_SOFT = LIGHT_PALETTE["ACCENT_SOFT"]
+ACCENT_BORDER = LIGHT_PALETTE["ACCENT_BORDER"]
+SUCCESS = LIGHT_PALETTE["SUCCESS"]
+SUCCESS_BG = LIGHT_PALETTE["SUCCESS_BG"]
+SUCCESS_BORDER = LIGHT_PALETTE["SUCCESS_BORDER"]
+WARN = LIGHT_PALETTE["WARN"]
+WARN_BG = LIGHT_PALETTE["WARN_BG"]
+WARN_BORDER = LIGHT_PALETTE["WARN_BORDER"]
+DANGER = LIGHT_PALETTE["DANGER"]
+DANGER_BG = LIGHT_PALETTE["DANGER_BG"]
+DANGER_BORDER = LIGHT_PALETTE["DANGER_BORDER"]
+TEXT = LIGHT_PALETTE["TEXT"]
+TEXT_SECONDARY = LIGHT_PALETTE["TEXT_SECONDARY"]
+TEXT_MUTED = LIGHT_PALETTE["TEXT_MUTED"]
+SCROLL_THUMB = LIGHT_PALETTE["SCROLL_THUMB"]
+SCROLL_HOVER = LIGHT_PALETTE["SCROLL_HOVER"]
+DISABLED_BG = LIGHT_PALETTE["DISABLED_BG"]
+DISABLED_BORDER = LIGHT_PALETTE["DISABLED_BORDER"]
 
-DANGER = "#A84A4A"
-DANGER_BG = "#FAF0F0"
-DANGER_BORDER = "#E6C9C9"
 
-TEXT = "#1E293B"
-TEXT_SECONDARY = "#64748B"
-TEXT_MUTED = "#94A3B8"
+def detect_system_theme() -> str:
+    """Detect OS light/dark preference cleanly (returns 'dark' or 'light')."""
+    sys_name = platform.system()
+    if sys_name == "Windows":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+                return "light" if int(value) == 1 else "dark"
+        except Exception:
+            return "light"
+    if sys_name == "Darwin":
+        try:
+            proc = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=2,
+            )
+            return "dark" if "dark" in proc.stdout.lower() else "light"
+        except Exception:
+            return "light"
+    # Linux fallback: check GTK_THEME env or gsettings
+    gtk_theme = os.environ.get("GTK_THEME", "").lower()
+    if "dark" in gtk_theme:
+        return "dark"
+    try:
+        proc = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=2,
+        )
+        if "dark" in proc.stdout.lower():
+            return "dark"
+    except Exception:
+        pass
+    return "light"
+
+
+def get_theme_mode() -> str:
+    return _theme_mode
+
+
+def get_resolved_theme() -> str:
+    return _resolved_theme
+
+
+def apply_theme(mode: str = "auto") -> str:
+    """Switch active palette ('auto', 'light', or 'dark') and return resolved theme."""
+    global _theme_mode, _resolved_theme
+    normalized = mode if mode in {"auto", "light", "dark"} else "auto"
+    _theme_mode = normalized
+    _resolved_theme = detect_system_theme() if normalized == "auto" else normalized
+    palette = DARK_PALETTE if _resolved_theme == "dark" else LIGHT_PALETTE
+    g = globals()
+    for k, v in palette.items():
+        g[k] = v
+    return _resolved_theme
 
 
 def pick_font() -> str:
@@ -62,11 +191,12 @@ def draw_rounded_rect(
     x2: float,
     y2: float,
     radius: float = 12,
-    fill: str = SURFACE,
-    outline: str = BORDER,
+    fill: str = "",
+    outline: str = "",
     width: int = 1,
 ) -> tuple[int, int]:
     """Draw a smooth rounded rectangle on a Canvas (fill + outline)."""
+    fill = fill or SURFACE
     r = max(2.0, min(radius, (x2 - x1) / 2.0, (y2 - y1) / 2.0))
     pts = [
         x1 + r, y1,
@@ -96,36 +226,35 @@ def draw_rounded_rect(
 
 
 class RoundedCard(tk.Canvas):
-    """Canvas-backed rounded container hosting an inner Frame (`self.body`).
-
-    Set `expand_height=True` when packing with `fill="both", expand=True` so the
-    inner body fits the allocated container height instead of overflowing it.
-    """
+    """Canvas-backed rounded container hosting an inner Frame (`self.body`)."""
 
     def __init__(
         self,
         parent: tk.Misc,
         *,
-        bg_outer: str = BG,
-        fill: str = SURFACE,
-        outline: str = BORDER,
+        bg_outer: str | None = None,
+        fill: str | None = None,
+        outline: str | None = None,
         border_width: int = 1,
         radius: int = 14,
         padx: int = 18,
         pady: int = 14,
         expand_height: bool = False,
     ) -> None:
-        super().__init__(parent, bg=bg_outer, highlightthickness=0, bd=0)
-        self._bg_outer = bg_outer
-        self._fill = fill
-        self._outline = outline
+        outer = bg_outer if bg_outer is not None else BG
+        inner = fill if fill is not None else SURFACE
+        bd = outline if outline is not None else BORDER
+        super().__init__(parent, bg=outer, highlightthickness=0, bd=0)
+        self._bg_outer = outer
+        self._fill = inner
+        self._outline = bd
         self._border_width = border_width
         self._radius = radius
         self._padx = padx
         self._pady = pady
         self._expand_height = expand_height
 
-        self.body = tk.Frame(self, bg=fill)
+        self.body = tk.Frame(self, bg=inner)
         self._win_id = self.create_window(padx, pady, window=self.body, anchor="nw")
         self._shape_ids: tuple[int, int] = (0, 0)
 
@@ -173,15 +302,7 @@ class RoundedCard(tk.Canvas):
             if sid:
                 self.delete(sid)
         self._shape_ids = draw_rounded_rect(
-            self,
-            1,
-            1,
-            w - 2,
-            h - 2,
-            radius=self._radius,
-            fill=self._fill,
-            outline=self._outline,
-            width=self._border_width,
+            self, 1, 1, w - 2, h - 2, radius=self._radius, fill=self._fill, outline=self._outline, width=self._border_width
         )
         for sid in self._shape_ids:
             if sid:
@@ -198,7 +319,7 @@ class RoundedButton(tk.Canvas):
         command: Callable[[], None] | None = None,
         *,
         variant: str = "secondary",
-        bg_outer: str = BG,
+        bg_outer: str | None = None,
         radius: int = 10,
         padx: int = 16,
         pady: int = 8,
@@ -209,7 +330,7 @@ class RoundedButton(tk.Canvas):
         self._text = text
         self._command = command
         self._variant = variant
-        self._bg_outer = bg_outer
+        self._bg_outer = bg_outer if bg_outer is not None else BG
         self._radius = radius
         self._padx = padx
         self._pady = pady
@@ -217,7 +338,7 @@ class RoundedButton(tk.Canvas):
         self._hovered = False
         self._font = (pick_font(), font_size, "bold" if bold else "normal")
 
-        super().__init__(parent, bg=bg_outer, highlightthickness=0, bd=0, cursor="hand2")
+        super().__init__(parent, bg=self._bg_outer, highlightthickness=0, bd=0, cursor="hand2")
         self._text_id = self.create_text(0, 0, text=text, font=self._font)
         bbox = self.bbox(self._text_id) or (0, 0, 60, 16)
         calc_w = width or (bbox[2] - bbox[0] + padx * 2)
@@ -246,11 +367,11 @@ class RoundedButton(tk.Canvas):
 
     def _colors(self) -> tuple[str, str, str]:
         if self._state == "disabled":
-            return "#E9ECEF", "#DCE1E8", TEXT_MUTED
+            return DISABLED_BG, DISABLED_BORDER, TEXT_MUTED
         if self._variant == "primary":
             return (ACCENT_HOVER if self._hovered else ACCENT), "", "#FFFFFF"
         if self._variant == "danger":
-            return ("#F5E4E4" if self._hovered else DANGER_BG), DANGER_BORDER, DANGER
+            return (DANGER_BORDER if self._hovered else DANGER_BG), DANGER_BORDER, DANGER
         if self._variant == "subtle":
             return (SURFACE_HOVER if self._hovered else SURFACE_ALT), "", TEXT
         return (SURFACE_HOVER if self._hovered else SURFACE), BORDER, TEXT
@@ -263,15 +384,7 @@ class RoundedButton(tk.Canvas):
                 self.delete(sid)
         fill, outline, fg = self._colors()
         self._shapes = draw_rounded_rect(
-            self,
-            1,
-            1,
-            w - 2,
-            h - 2,
-            radius=self._radius,
-            fill=fill,
-            outline=outline,
-            width=1 if outline else 0,
+            self, 1, 1, w - 2, h - 2, radius=self._radius, fill=fill, outline=outline, width=1 if outline else 0
         )
         self.itemconfigure(self._text_id, fill=fg)
         self.coords(self._text_id, w / 2, h / 2)
@@ -299,25 +412,25 @@ class RoundedPill(tk.Canvas):
         parent: tk.Misc,
         text: str,
         *,
-        bg_outer: str = SURFACE,
-        fill: str = SURFACE_ALT,
-        fg: str = TEXT_SECONDARY,
+        bg_outer: str | None = None,
+        fill: str | None = None,
+        fg: str | None = None,
         outline: str = "",
         font_size: int = 8,
         padx: int = 9,
         pady: int = 3,
     ) -> None:
-        super().__init__(parent, bg=bg_outer, highlightthickness=0, bd=0)
-        self._fill = fill
-        self._fg = fg
-        self._outline = outline
+        outer = bg_outer if bg_outer is not None else SURFACE
+        inner = fill if fill is not None else SURFACE_ALT
+        fg_c = fg if fg is not None else TEXT_SECONDARY
+        super().__init__(parent, bg=outer, highlightthickness=0, bd=0)
         self._font = (pick_font(), font_size, "bold")
-        self._text_id = self.create_text(0, 0, text=text, font=self._font, fill=fg)
+        self._text_id = self.create_text(0, 0, text=text, font=self._font, fill=fg_c)
         bbox = self.bbox(self._text_id) or (0, 0, 30, 14)
         w = bbox[2] - bbox[0] + padx * 2
         h = bbox[3] - bbox[1] + pady * 2
         self.configure(width=w, height=h)
-        self._shapes = draw_rounded_rect(self, 1, 1, w - 2, h - 2, radius=h / 2, fill=fill, outline=outline, width=1 if outline else 0)
+        draw_rounded_rect(self, 1, 1, w - 2, h - 2, radius=h / 2, fill=inner, outline=outline, width=1 if outline else 0)
         self.coords(self._text_id, w / 2, h / 2)
         self.tag_raise(self._text_id)
 
@@ -330,12 +443,11 @@ class ModernScrollbar(tk.Canvas):
         parent: tk.Misc,
         command: Callable[..., None],
         *,
-        bg: str = SURFACE,
+        bg: str | None = None,
         width: int = 8,
     ) -> None:
-        super().__init__(parent, width=width, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        super().__init__(parent, width=width, bg=bg if bg is not None else SURFACE, highlightthickness=0, bd=0, cursor="hand2")
         self._command = command
-        self._bg = bg
         self._lo = 0.0
         self._hi = 1.0
         self._hovered = False
@@ -377,7 +489,7 @@ class ModernScrollbar(tk.Canvas):
             return
         w = max(6, self.winfo_width() or 8)
         top, bottom, _h = self._thumb_bounds()
-        color = "#94A3B8" if (self._hovered or self._dragging) else "#CBD5E1"
+        color = SCROLL_HOVER if (self._hovered or self._dragging) else SCROLL_THUMB
         self._thumb_ids = draw_rounded_rect(
             self, 1, top + 2, w - 1, bottom - 2, radius=(w - 2) / 2.0, fill=color, outline="", width=0
         )
@@ -422,11 +534,12 @@ def _is_descendant(widget: tk.Misc | None, ancestor: tk.Misc) -> bool:
 class ScrollableFrame(tk.Frame):
     """Smooth vertical scrollable frame with slim ModernScrollbar and anywhere-hover mousewheel."""
 
-    def __init__(self, parent: tk.Misc, bg: str = SURFACE) -> None:
-        super().__init__(parent, bg=bg)
-        self._canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self._vsb = ModernScrollbar(self, self._canvas.yview, bg=bg, width=8)
-        self.inner = tk.Frame(self._canvas, bg=bg)
+    def __init__(self, parent: tk.Misc, bg: str | None = None) -> None:
+        bg_c = bg if bg is not None else SURFACE
+        super().__init__(parent, bg=bg_c)
+        self._canvas = tk.Canvas(self, bg=bg_c, highlightthickness=0, bd=0)
+        self._vsb = ModernScrollbar(self, self._canvas.yview, bg=bg_c, width=8)
+        self.inner = tk.Frame(self._canvas, bg=bg_c)
         self._win_id = self._canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self._canvas.configure(yscrollcommand=self._vsb.set)
 
@@ -436,7 +549,6 @@ class ScrollableFrame(tk.Frame):
         self.inner.bind("<Configure>", self._sync_scrollregion)
         self._canvas.bind("<Configure>", self._on_canvas_resize)
 
-        # Global wheel handlers filtered by widget ancestry so scrolling works anywhere inside the frame
         self.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
         self.bind_all("<Button-4>", self._on_linux_scroll_up, add="+")
         self.bind_all("<Button-5>", self._on_linux_scroll_down, add="+")
@@ -486,9 +598,17 @@ def setup_minimal_ttk_styles(root: tk.Misc) -> None:
         "Minimal.TCombobox",
         fieldbackground=SURFACE,
         background=SURFACE_ALT,
+        foreground=TEXT,
         bordercolor=BORDER,
         arrowcolor=TEXT_SECONDARY,
         padding=(8, 5),
+    )
+    style.map(
+        "Minimal.TCombobox",
+        fieldbackground=[("readonly", SURFACE)],
+        foreground=[("readonly", TEXT)],
+        selectbackground=[("readonly", ACCENT_SOFT)],
+        selectforeground=[("readonly", TEXT)],
     )
     style.configure(
         "Minimal.Horizontal.TProgressbar",
