@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "usb-multiboot-studio"
+version = "1.1.0"
+description = "Portable pure-GUI USB multiboot, live OS, and daily storage studio"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+build = ["pyinstaller>=6.10"]
+
+[project.gui-scripts]
+usb-multiboot-studio = "usb_studio.gui.app:launch_gui"
+
+[tool.setuptools.packages.find]
+include = ["usb_studio*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
