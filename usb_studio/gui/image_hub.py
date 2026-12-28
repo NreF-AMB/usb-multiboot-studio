@@ -76,7 +76,16 @@ class UnifiedImageHub(tk.Frame):
 
     def _build_ui(self) -> None:
         f = self.f
-        card = RoundedCard(self, bg_outer=self._bg_outer, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
+        card = RoundedCard(
+            self,
+            bg_outer=self._bg_outer,
+            fill=SURFACE,
+            outline=BORDER,
+            radius=14,
+            padx=16,
+            pady=12,
+            expand_height=True,
+        )
         card.pack(fill="both", expand=True)
         body = card.body
 
@@ -168,12 +177,12 @@ class UnifiedImageHub(tk.Frame):
             btn.pack(side="left", padx=(0, 6))
             self.filter_btns[key] = btn
 
+        # Pin inline custom URL & download progress footer BEFORE cat_scroll
+        dl_bar = tk.Frame(self.panel_catalog, bg=SURFACE_ALT, padx=10, pady=8)
+        dl_bar.pack(fill="x", side="bottom", pady=(8, 0))
+
         self.cat_scroll = ScrollableFrame(self.panel_catalog, bg=SURFACE)
         self.cat_scroll.pack(fill="both", expand=True)
-
-        # Inline custom URL & download progress footer inside catalog panel
-        dl_bar = tk.Frame(self.panel_catalog, bg=SURFACE_ALT, padx=10, pady=8)
-        dl_bar.pack(fill="x", pady=(8, 0))
 
         url_row = tk.Frame(dl_bar, bg=SURFACE_ALT)
         url_row.pack(fill="x")

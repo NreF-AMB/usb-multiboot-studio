@@ -1,11 +1,11 @@
-"""Modern minimalist dialogs: Secure Boot MOK guide and Settings modal."""
+"""Modern minimalist dialogs with proper DPI sizing, pinned footers, and sleek scrollbars."""
 
 from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext
+from tkinter import filedialog, messagebox
 
 from usb_studio.core.models import USBDevice
 from usb_studio.core.secure_boot import (
@@ -32,12 +32,29 @@ from .widgets import (
     WARN,
     WARN_BG,
     WARN_BORDER,
+    ModernScrollbar,
     RoundedButton,
     RoundedCard,
     RoundedPill,
     ScrollableFrame,
+    get_dpi_scale,
     pick_font,
 )
+
+
+def _auto_fit_dialog(win: tk.Toplevel, base_w: int, base_h: int, *, min_w: int, min_h: int) -> None:
+    """Resize dialog cleanly for current Windows/Linux DPI so bottom buttons never clip."""
+    scale = get_dpi_scale(win)
+    win.update_idletasks()
+    req_w = win.winfo_reqwidth()
+    req_h = win.winfo_reqheight()
+    scr_w = win.winfo_screenwidth()
+    scr_h = win.winfo_screenheight()
+
+    target_w = min(int(scr_w * 0.9), max(int(base_w * scale), req_w + 12))
+    target_h = min(int(scr_h * 0.88), max(int(base_h * scale), req_h + 16))
+    win.minsize(min(min_w, target_w), min(min_h, target_h))
+    win.geometry(f"{target_w}x{target_h}")
 
 
 class SecureBootDialog(tk.Toplevel):
@@ -46,7 +63,6 @@ class SecureBootDialog(tk.Toplevel):
     def __init__(self, parent: tk.Misc, device: USBDevice | None, secure_boot_enabled: bool) -> None:
         super().__init__(parent)
         self.title("安全启动证书指南")
-        self.geometry("740x590")
         self.configure(bg=BG)
         self.transient(parent)
         self.device = device
@@ -96,13 +112,32 @@ class SecureBootDialog(tk.Toplevel):
             anchor="w",
         ).pack(fill="x")
 
-        # Content stack
+        # Pin footer FIRST so buttons are never pushed off-screen
+        footer = tk.Frame(root, bg=BG)
+        footer.pack(fill="x", side="bottom", pady=(12, 0))
+        RoundedButton(footer, "导出说明 (.txt)", self._export_guide, variant="secondary", bg_outer=BG).pack(side="left")
+        RoundedButton(footer, "复制文本", self._copy_guide, variant="subtle", bg_outer=BG).pack(side="left", padx=8)
+        RoundedButton(footer, "关闭", self.destroy, variant="primary", bg_outer=BG).pack(side="right")
+
+        # Content stack (expand_height=True so inner area stays bounded within window)
         self.content_wrap = tk.Frame(root, bg=BG)
         self.content_wrap.pack(fill="both", expand=True)
 
-        self.steps_panel = RoundedCard(self.content_wrap, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=14, pady=12)
-        txt = scrolledtext.ScrolledText(
-            self.steps_panel.body,
+        self.steps_panel = RoundedCard(
+            self.content_wrap,
+            bg_outer=BG,
+            fill=SURFACE,
+            outline=BORDER,
+            radius=14,
+            padx=14,
+            pady=12,
+            expand_height=True,
+        )
+        txt_wrap = tk.Frame(self.steps_panel.body, bg=SURFACE)
+        txt_wrap.pack(fill="both", expand=True)
+
+        txt = tk.Text(
+            txt_wrap,
             wrap="word",
             font=(f, 9),
             bg=SURFACE,
@@ -110,9 +145,15 @@ class SecureBootDialog(tk.Toplevel):
             relief="flat",
             padx=6,
             pady=4,
-            height=18,
+            height=10,
+            highlightthickness=0,
+            bd=0,
         )
-        txt.pack(fill="both", expand=True)
+        txt_sb = ModernScrollbar(txt_wrap, txt.yview, bg=SURFACE, width=8)
+        txt.configure(yscrollcommand=txt_sb.set)
+        txt.pack(side="left", fill="both", expand=True)
+        txt_sb.pack(side="right", fill="y", padx=(4, 0))
+
         for title, desc in MOK_STEPS_ZH:
             txt.insert("end", f"{title}\n", "title")
             txt.insert("end", f"{desc}\n\n", "body")
@@ -122,7 +163,16 @@ class SecureBootDialog(tk.Toplevel):
         txt.tag_configure("tip", font=(f, 9), foreground=TEXT_SECONDARY)
         txt.configure(state="disabled")
 
-        self.keys_panel = RoundedCard(self.content_wrap, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=14, pady=12)
+        self.keys_panel = RoundedCard(
+            self.content_wrap,
+            bg_outer=BG,
+            fill=SURFACE,
+            outline=BORDER,
+            radius=14,
+            padx=14,
+            pady=12,
+            expand_height=True,
+        )
         scroll_keys = ScrollableFrame(self.keys_panel.body, bg=SURFACE)
         scroll_keys.pack(fill="both", expand=True)
         for idx, (brand, keys, tip) in enumerate(BIOS_HOTKEYS):
@@ -133,12 +183,7 @@ class SecureBootDialog(tk.Toplevel):
             tk.Label(row, text=tip, bg=row["bg"], fg=TEXT_SECONDARY, font=(f, 8), anchor="w").pack(side="left", fill="x", expand=True)
 
         self.steps_panel.pack(fill="both", expand=True)
-
-        footer = tk.Frame(root, bg=BG)
-        footer.pack(fill="x", pady=(12, 0))
-        RoundedButton(footer, "导出说明 (.txt)", self._export_guide, variant="secondary", bg_outer=BG).pack(side="left")
-        RoundedButton(footer, "复制文本", self._copy_guide, variant="subtle", bg_outer=BG).pack(side="left", padx=8)
-        RoundedButton(footer, "关闭", self.destroy, variant="primary", bg_outer=BG).pack(side="right")
+        _auto_fit_dialog(self, 760, 620, min_w=640, min_h=500)
 
     def _switch_tab(self, tab: str) -> None:
         self.tab_var.set(tab)
@@ -183,7 +228,7 @@ class SecureBootDialog(tk.Toplevel):
 
 
 class SettingsDialog(tk.Toplevel):
-    """Unified Settings modal: UI mode (简易版/高级版), Demo/Dry-Run, default paths, and reset."""
+    """Unified Settings modal with pinned footer and auto-fit sizing."""
 
     def __init__(
         self,
@@ -199,8 +244,6 @@ class SettingsDialog(tk.Toplevel):
     ) -> None:
         super().__init__(parent)
         self.title("设置")
-        self.geometry("560x490")
-        self.resizable(False, False)
         self.configure(bg=BG)
         self.transient(parent)
         self.grab_set()
@@ -218,10 +261,22 @@ class SettingsDialog(tk.Toplevel):
         root = tk.Frame(self, bg=BG, padx=22, pady=18)
         root.pack(fill="both", expand=True)
 
-        tk.Label(root, text="应用设置", bg=BG, fg=TEXT, font=(f, 14, "bold")).pack(anchor="w", pady=(0, 14))
+        tk.Label(root, text="应用设置", bg=BG, fg=TEXT, font=(f, 14, "bold")).pack(anchor="w", pady=(0, 12))
+
+        # Pin footer FIRST so "一键恢复默认 / 取消 / 保存并应用" are NEVER clipped
+        footer = tk.Frame(root, bg=BG)
+        footer.pack(fill="x", side="bottom", pady=(12, 0))
+        RoundedButton(footer, "一键恢复默认", self._reset_defaults, variant="danger", bg_outer=BG, padx=12, pady=7).pack(side="left")
+        RoundedButton(footer, "保存并应用", self._apply_and_close, variant="primary", bg_outer=BG, padx=16, pady=7, bold=True).pack(side="right")
+        RoundedButton(footer, "取消", self.destroy, variant="secondary", bg_outer=BG, padx=14, pady=7).pack(side="right", padx=(0, 8))
+
+        # Scrollable cards body so even small screens or high DPI never cut off fields
+        scroll_body = ScrollableFrame(root, bg=BG)
+        scroll_body.pack(fill="both", expand=True)
+        body = scroll_body.inner
 
         # Card 1: Interface mode
-        c1 = RoundedCard(root, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
+        c1 = RoundedCard(body, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
         c1.pack(fill="x", pady=(0, 10))
         tk.Label(c1.body, text="界面模式", bg=SURFACE, fg=TEXT, font=(f, 10, "bold")).pack(anchor="w", pady=(0, 8))
 
@@ -246,7 +301,7 @@ class SettingsDialog(tk.Toplevel):
             tk.Label(box, text=desc, bg=SURFACE_ALT, fg=TEXT_SECONDARY, font=(f, 8)).pack(anchor="w", padx=(20, 0))
 
         # Card 2: Execution / Demo mode
-        c2 = RoundedCard(root, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
+        c2 = RoundedCard(body, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
         c2.pack(fill="x", pady=(0, 10))
         rhead = tk.Frame(c2.body, bg=SURFACE)
         rhead.pack(fill="x", pady=(0, 6))
@@ -256,7 +311,7 @@ class SettingsDialog(tk.Toplevel):
         for val, label in [
             ("real", "真实写盘模式（识别物理 U 盘并执行写入）"),
             ("demo", "演示模式（模拟虚拟 U 盘，完全不修改真实磁盘）"),
-            ("dry_run", "仅演练模式（识别真实 U 盘，但只生成方案与脚本不写盘）"),
+            ("dry_run", "仅演练模式（识别真实 U 盘，只生成方案与脚本不写盘）"),
         ]:
             tk.Radiobutton(
                 c2.body,
@@ -270,8 +325,8 @@ class SettingsDialog(tk.Toplevel):
             ).pack(anchor="w", pady=2)
 
         # Card 3: Unified paths
-        c3 = RoundedCard(root, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
-        c3.pack(fill="x", pady=(0, 14))
+        c3 = RoundedCard(body, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=16, pady=12)
+        c3.pack(fill="x", pady=(0, 4))
         tk.Label(c3.body, text="目录设置", bg=SURFACE, fg=TEXT, font=(f, 10, "bold")).pack(anchor="w", pady=(0, 8))
 
         for label_txt, var, picker in [
@@ -281,16 +336,23 @@ class SettingsDialog(tk.Toplevel):
             row = tk.Frame(c3.body, bg=SURFACE)
             row.pack(fill="x", pady=4)
             tk.Label(row, text=label_txt, bg=SURFACE, fg=TEXT_SECONDARY, font=(f, 9), width=13, anchor="w").pack(side="left")
-            ent = tk.Entry(row, textvariable=var, font=(f, 9), bg=SURFACE_ALT, fg=TEXT, relief="flat", highlightthickness=1, highlightbackground=BORDER)
+            ent = tk.Entry(
+                row,
+                textvariable=var,
+                font=(f, 9),
+                bg=SURFACE_ALT,
+                fg=TEXT,
+                relief="flat",
+                highlightthickness=1,
+                highlightbackground=BORDER,
+            )
             ent.pack(side="left", fill="x", expand=True, padx=(0, 8), ipady=4)
             RoundedButton(row, "浏览", picker, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(side="right")
 
-        # Footer buttons
-        footer = tk.Frame(root, bg=BG)
-        footer.pack(fill="x", side="bottom")
-        RoundedButton(footer, "一键恢复默认", self._reset_defaults, variant="danger", bg_outer=BG, padx=12, pady=7).pack(side="left")
-        RoundedButton(footer, "应用并关闭", self._apply_and_close, variant="primary", bg_outer=BG, padx=16, pady=7, bold=True).pack(side="right")
-        RoundedButton(footer, "取消", self.destroy, variant="secondary", bg_outer=BG, padx=14, pady=7).pack(side="right", padx=(0, 8))
+        # Measure real height of inner cards to fit cleanly without clipping
+        self.update_idletasks()
+        cards_h = body.winfo_reqheight()
+        _auto_fit_dialog(self, 600, max(560, cards_h + 150), min_w=540, min_h=480)
 
     def _pick_img_dir(self) -> None:
         d = filedialog.askdirectory(parent=self, initialdir=self.img_dir_var.get())

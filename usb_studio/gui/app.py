@@ -9,7 +9,7 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from usb_studio import __app_name__, __version__
 from usb_studio.core.builder import execute_build
@@ -56,9 +56,11 @@ from .widgets import (
     WARN,
     WARN_BG,
     WARN_BORDER,
+    ModernScrollbar,
     RoundedButton,
     RoundedCard,
     RoundedPill,
+    get_dpi_scale,
     pick_font,
     setup_minimal_ttk_styles,
 )
@@ -70,8 +72,11 @@ class USBStudioApp(tk.Tk):
     def __init__(self, demo: bool = False) -> None:
         super().__init__()
         self.title(f"{__app_name__} v{__version__}")
-        self.geometry("980x680")
-        self.minsize(880, 620)
+        scale = get_dpi_scale(self)
+        w = min(int(self.winfo_screenwidth() * 0.9), int(980 * scale))
+        h = min(int(self.winfo_screenheight() * 0.88), int(680 * scale))
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(840, w), min(580, h))
         self.configure(bg=BG)
 
         setup_minimal_ttk_styles(self)
@@ -357,6 +362,16 @@ class USBStudioApp(tk.Tk):
             anchor="w", pady=(0, 8)
         )
 
+        # Pin bottom nav FIRST so UnifiedImageHub never pushes it off-screen
+        nav = tk.Frame(parent, bg=BG)
+        nav.pack(fill="x", side="bottom", pady=(12, 0))
+        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(1), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
+            side="left"
+        )
+        RoundedButton(nav, "下一步  →", lambda: self._set_easy_step(3), variant="primary", bg_outer=BG, padx=22, pady=8, bold=True).pack(
+            side="right"
+        )
+
         self.easy_image_hub = UnifiedImageHub(
             parent,
             image_dir_var=self.image_dir_var,
@@ -366,15 +381,6 @@ class USBStudioApp(tk.Tk):
             show_sha_tools=False,
         )
         self.easy_image_hub.pack(fill="both", expand=True)
-
-        nav = tk.Frame(parent, bg=BG)
-        nav.pack(fill="x", side="bottom", pady=(12, 0))
-        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(1), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
-            side="left"
-        )
-        RoundedButton(nav, "下一步  →", lambda: self._set_easy_step(3), variant="primary", bg_outer=BG, padx=22, pady=8, bold=True).pack(
-            side="right"
-        )
 
     def _build_easy_step3(self, parent: tk.Frame) -> None:
         f = self.f
@@ -405,8 +411,21 @@ class USBStudioApp(tk.Tk):
             self.easy_cert_card.body, "查看步骤", self._open_cert_dialog, variant="subtle", bg_outer=WARN_BG, padx=10, pady=4, font_size=8
         ).pack(side="right")
 
+        # Pin bottom nav FIRST
+        nav = tk.Frame(parent, bg=BG)
+        nav.pack(fill="x", side="bottom", pady=(12, 0))
+        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(2), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
+            side="left"
+        )
+        self.btn_build_easy = RoundedButton(
+            nav, "开始制作", self._start_build, variant="primary", bg_outer=BG, padx=26, pady=9, bold=True
+        )
+        self.btn_build_easy.pack(side="right")
+
         # Progress & log area
-        prog_card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12)
+        prog_card = RoundedCard(
+            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12, expand_height=True
+        )
         prog_card.pack(fill="both", expand=True, pady=(10, 0))
         self.easy_status_var = tk.StringVar(value="准备就绪")
         top_p = tk.Frame(prog_card.body, bg=SURFACE)
@@ -421,20 +440,23 @@ class USBStudioApp(tk.Tk):
         )
         self.progress_bar.pack(fill="x")
 
-        self.log_box = scrolledtext.ScrolledText(
-            prog_card.body, height=7, font=("DejaVu Sans Mono", 8), bg=SURFACE_ALT, fg=TEXT, relief="flat"
+        self.log_wrap = tk.Frame(prog_card.body, bg=SURFACE_ALT)
+        self.log_box = tk.Text(
+            self.log_wrap,
+            height=6,
+            font=("DejaVu Sans Mono", 8),
+            bg=SURFACE_ALT,
+            fg=TEXT,
+            relief="flat",
+            highlightthickness=0,
+            bd=0,
+            padx=8,
+            pady=6,
         )
-
-        # Bottom nav
-        nav = tk.Frame(parent, bg=BG)
-        nav.pack(fill="x", side="bottom", pady=(12, 0))
-        RoundedButton(nav, "←  上一步", lambda: self._set_easy_step(2), variant="secondary", bg_outer=BG, padx=16, pady=8).pack(
-            side="left"
-        )
-        self.btn_build_easy = RoundedButton(
-            nav, "开始制作", self._start_build, variant="primary", bg_outer=BG, padx=26, pady=9, bold=True
-        )
-        self.btn_build_easy.pack(side="right")
+        log_sb = ModernScrollbar(self.log_wrap, self.log_box.yview, bg=SURFACE_ALT, width=8)
+        self.log_box.configure(yscrollcommand=log_sb.set)
+        self.log_box.pack(side="left", fill="both", expand=True)
+        log_sb.pack(side="right", fill="y", padx=(2, 0))
 
     def _set_easy_step(self, step: int) -> None:
         self.easy_step = step
@@ -567,6 +589,10 @@ class USBStudioApp(tk.Tk):
         right_col = tk.Frame(shell, bg=BG)
         right_col.pack(side="left", fill="both", expand=True)
 
+        # Bottom action bar in Advanced mode (packed FIRST so it never clips)
+        bottom = tk.Frame(right_col, bg=BG)
+        bottom.pack(fill="x", side="bottom", pady=(12, 0))
+
         self.adv_stage = tk.Frame(right_col, bg=BG)
         self.adv_stage.pack(fill="both", expand=True)
 
@@ -581,9 +607,6 @@ class USBStudioApp(tk.Tk):
         self._build_adv_ventoy(self.adv_panels["ventoy"])
         self._build_adv_plan(self.adv_panels["plan"])
 
-        # Bottom action bar in Advanced mode
-        bottom = tk.Frame(right_col, bg=BG)
-        bottom.pack(fill="x", side="bottom", pady=(12, 0))
         RoundedButton(
             bottom, "← 返回简易版", lambda: self._switch_ui_mode("easy"), variant="secondary", bg_outer=BG, padx=14, pady=7
         ).pack(side="left")
@@ -666,18 +689,8 @@ class USBStudioApp(tk.Tk):
             )
 
     def _build_adv_images(self, parent: tk.Frame) -> None:
-        self.adv_image_hub = UnifiedImageHub(
-            parent,
-            image_dir_var=self.image_dir_var,
-            images=self.images,
-            on_images_changed=self._sync_images_everywhere,
-            bg_outer=BG,
-            show_sha_tools=True,
-        )
-        self.adv_image_hub.pack(fill="both", expand=True)
-
         chk_card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=10, padx=14, pady=8)
-        chk_card.pack(fill="x", pady=(10, 0))
+        chk_card.pack(fill="x", side="bottom", pady=(10, 0))
         tk.Checkbutton(
             chk_card.body,
             text="复制镜像到 U 盘后自动校验 SHA-256 完整性",
@@ -687,6 +700,16 @@ class USBStudioApp(tk.Tk):
             activebackground=SURFACE,
             font=(self.f, 9),
         ).pack(anchor="w")
+
+        self.adv_image_hub = UnifiedImageHub(
+            parent,
+            image_dir_var=self.image_dir_var,
+            images=self.images,
+            on_images_changed=self._sync_images_everywhere,
+            bg_outer=BG,
+            show_sha_tools=True,
+        )
+        self.adv_image_hub.pack(fill="both", expand=True)
 
     def _build_adv_portable(self, parent: tk.Frame) -> None:
         f = self.f
@@ -785,7 +808,9 @@ class USBStudioApp(tk.Tk):
         RoundedButton(r3, "浏览", self._pick_ventoy_dir, variant="subtle", bg_outer=SURFACE, padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 6))
         RoundedButton(r3, "下载 Ventoy", self._download_ventoy_now, variant="secondary", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(side="left")
 
-        jcard = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12)
+        jcard = RoundedCard(
+            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=12, expand_height=True
+        )
         jcard.pack(fill="both", expand=True)
         jtop = tk.Frame(jcard.body, bg=SURFACE)
         jtop.pack(fill="x", pady=(0, 6))
@@ -796,13 +821,20 @@ class USBStudioApp(tk.Tk):
         RoundedButton(jtop, "刷新", self._refresh_plan_and_json, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
             side="right", padx=(0, 6)
         )
-        self.json_preview = scrolledtext.ScrolledText(
-            jcard.body, height=9, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat"
+        jwrap = tk.Frame(jcard.body, bg=SURFACE_ALT)
+        jwrap.pack(fill="both", expand=True)
+        self.json_preview = tk.Text(
+            jwrap, height=8, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
         )
-        self.json_preview.pack(fill="both", expand=True)
+        jsb = ModernScrollbar(jwrap, self.json_preview.yview, bg=SURFACE_ALT, width=8)
+        self.json_preview.configure(yscrollcommand=jsb.set)
+        self.json_preview.pack(side="left", fill="both", expand=True)
+        jsb.pack(side="right", fill="y", padx=(2, 0))
 
     def _build_adv_plan(self, parent: tk.Frame) -> None:
-        card = RoundedCard(parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=14)
+        card = RoundedCard(
+            parent, bg_outer=BG, fill=SURFACE, outline=BORDER, radius=14, padx=18, pady=14, expand_height=True
+        )
         card.pack(fill="both", expand=True)
         top = tk.Frame(card.body, bg=SURFACE)
         top.pack(fill="x", pady=(0, 8))
@@ -810,10 +842,15 @@ class USBStudioApp(tk.Tk):
         RoundedButton(top, "刷新检查", self._refresh_plan_and_json, variant="subtle", bg_outer=SURFACE, padx=10, pady=4, font_size=8).pack(
             side="right"
         )
-        self.plan_text = scrolledtext.ScrolledText(
-            card.body, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat"
+        pwrap = tk.Frame(card.body, bg=SURFACE_ALT)
+        pwrap.pack(fill="both", expand=True)
+        self.plan_text = tk.Text(
+            pwrap, font=("DejaVu Sans Mono", 9), bg=SURFACE_ALT, fg=TEXT, relief="flat", highlightthickness=0, bd=0, padx=8, pady=6
         )
-        self.plan_text.pack(fill="both", expand=True)
+        psb = ModernScrollbar(pwrap, self.plan_text.yview, bg=SURFACE_ALT, width=8)
+        self.plan_text.configure(yscrollcommand=psb.set)
+        self.plan_text.pack(side="left", fill="both", expand=True)
+        psb.pack(side="right", fill="y", padx=(2, 0))
 
     def _select_adv_section(self, key: str) -> None:
         self.adv_section = key
@@ -1103,10 +1140,10 @@ class USBStudioApp(tk.Tk):
 
     def _toggle_log(self) -> None:
         if self.log_visible:
-            self.log_box.pack_forget()
+            self.log_wrap.pack_forget()
             self.log_visible = False
         else:
-            self.log_box.pack(fill="both", expand=True, pady=(8, 0))
+            self.log_wrap.pack(fill="both", expand=True, pady=(8, 0))
             self.log_visible = True
 
     def _append_log(self, msg: str) -> None:

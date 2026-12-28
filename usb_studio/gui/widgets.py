@@ -1,4 +1,4 @@
-"""Minimalist low-saturation palette and rounded-corner Tkinter widgets."""
+"""Minimalist low-saturation palette, modern rounded widgets, and slim custom scrollbar."""
 
 from __future__ import annotations
 
@@ -46,6 +46,15 @@ def pick_font() -> str:
     return "DejaVu Sans"
 
 
+def get_dpi_scale(widget: tk.Misc) -> float:
+    """Return UI scale factor relative to 96 DPI (clamped safely)."""
+    try:
+        ppi = float(widget.winfo_fpixels("1i"))
+        return max(1.0, min(2.2, ppi / 96.0))
+    except Exception:
+        return 1.0
+
+
 def draw_rounded_rect(
     canvas: tk.Canvas,
     x1: float,
@@ -87,7 +96,11 @@ def draw_rounded_rect(
 
 
 class RoundedCard(tk.Canvas):
-    """Canvas-backed rounded container hosting an inner Frame (`self.body`)."""
+    """Canvas-backed rounded container hosting an inner Frame (`self.body`).
+
+    Set `expand_height=True` when packing with `fill="both", expand=True` so the
+    inner body fits the allocated container height instead of overflowing it.
+    """
 
     def __init__(
         self,
@@ -100,6 +113,7 @@ class RoundedCard(tk.Canvas):
         radius: int = 14,
         padx: int = 18,
         pady: int = 14,
+        expand_height: bool = False,
     ) -> None:
         super().__init__(parent, bg=bg_outer, highlightthickness=0, bd=0)
         self._bg_outer = bg_outer
@@ -109,6 +123,7 @@ class RoundedCard(tk.Canvas):
         self._radius = radius
         self._padx = padx
         self._pady = pady
+        self._expand_height = expand_height
 
         self.body = tk.Frame(self, bg=fill)
         self._win_id = self.create_window(padx, pady, window=self.body, anchor="nw")
@@ -137,14 +152,18 @@ class RoundedCard(tk.Canvas):
             self._recolor_children(child, color)
 
     def _on_body_configure(self, _event=None) -> None:
-        req_h = self.body.winfo_reqheight() + self._pady * 2
-        if abs(self.winfo_reqheight() - req_h) > 1:
-            self.configure(height=req_h)
+        if not self._expand_height:
+            req_h = self.body.winfo_reqheight() + self._pady * 2
+            if abs(self.winfo_reqheight() - req_h) > 1:
+                self.configure(height=req_h)
         self._redraw()
 
     def _on_configure(self, event: tk.Event) -> None:
         inner_w = max(40, event.width - self._padx * 2)
         self.itemconfigure(self._win_id, width=inner_w)
+        if self._expand_height:
+            inner_h = max(40, event.height - self._pady * 2)
+            self.itemconfigure(self._win_id, height=inner_h)
         self._redraw()
 
     def _redraw(self) -> None:
@@ -178,7 +197,7 @@ class RoundedButton(tk.Canvas):
         text: str,
         command: Callable[[], None] | None = None,
         *,
-        variant: str = "secondary",  # primary, secondary, subtle, danger
+        variant: str = "secondary",
         bg_outer: str = BG,
         radius: int = 10,
         padx: int = 16,
@@ -303,34 +322,155 @@ class RoundedPill(tk.Canvas):
         self.tag_raise(self._text_id)
 
 
+class ModernScrollbar(tk.Canvas):
+    """Sleek slim pill scrollbar with zero legacy arrows or bevels."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        command: Callable[..., None],
+        *,
+        bg: str = SURFACE,
+        width: int = 8,
+    ) -> None:
+        super().__init__(parent, width=width, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self._command = command
+        self._bg = bg
+        self._lo = 0.0
+        self._hi = 1.0
+        self._hovered = False
+        self._dragging = False
+        self._drag_offset = 0.0
+        self._thumb_ids: tuple[int, int] = (0, 0)
+
+        self.bind("<Configure>", lambda _e: self._redraw())
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<Button-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_dragging", False))
+
+    def set(self, lo: float | str, hi: float | str) -> None:
+        self._lo = max(0.0, min(1.0, float(lo)))
+        self._hi = max(self._lo, min(1.0, float(hi)))
+        self._redraw()
+
+    def _set_hover(self, state: bool) -> None:
+        self._hovered = state
+        self._redraw()
+
+    def _thumb_bounds(self) -> tuple[float, float, float]:
+        h = max(20.0, float(self.winfo_height() or 100))
+        if self._hi - self._lo >= 0.999:
+            return 0.0, h, h
+        span = max(26.0, (self._hi - self._lo) * h)
+        max_top = max(0.0, h - span)
+        top = min(max_top, (self._lo / max(1e-6, 1.0 - (self._hi - self._lo))) * max_top) if (self._hi - self._lo) < 1.0 else 0.0
+        return top, top + span, h
+
+    def _redraw(self) -> None:
+        for sid in self._thumb_ids:
+            if sid:
+                self.delete(sid)
+        self._thumb_ids = (0, 0)
+        if self._hi - self._lo >= 0.999:
+            return
+        w = max(6, self.winfo_width() or 8)
+        top, bottom, _h = self._thumb_bounds()
+        color = "#94A3B8" if (self._hovered or self._dragging) else "#CBD5E1"
+        self._thumb_ids = draw_rounded_rect(
+            self, 1, top + 2, w - 1, bottom - 2, radius=(w - 2) / 2.0, fill=color, outline="", width=0
+        )
+
+    def _on_press(self, event: tk.Event) -> None:
+        top, bottom, h = self._thumb_bounds()
+        if self._hi - self._lo >= 0.999:
+            return
+        if top <= event.y <= bottom:
+            self._dragging = True
+            self._drag_offset = event.y - top
+        else:
+            frac = max(0.0, min(1.0, (event.y - (bottom - top) / 2.0) / h))
+            self._command("moveto", frac)
+
+    def _on_drag(self, event: tk.Event) -> None:
+        if not self._dragging:
+            return
+        top, bottom, h = self._thumb_bounds()
+        span = bottom - top
+        denom = max(1.0, h - span)
+        new_top = max(0.0, min(denom, event.y - self._drag_offset))
+        frac = (new_top / denom) * max(0.0, 1.0 - (self._hi - self._lo))
+        self._command("moveto", frac)
+
+
+def _is_descendant(widget: tk.Misc | None, ancestor: tk.Misc) -> bool:
+    cur = widget
+    while cur is not None:
+        if cur == ancestor:
+            return True
+        parent_name = cur.winfo_parent()
+        if not parent_name:
+            break
+        try:
+            cur = cur.nametowidget(parent_name)
+        except Exception:
+            break
+    return False
+
+
 class ScrollableFrame(tk.Frame):
-    """Clean vertical scrollable frame without clunky borders."""
+    """Smooth vertical scrollable frame with slim ModernScrollbar and anywhere-hover mousewheel."""
 
     def __init__(self, parent: tk.Misc, bg: str = SURFACE) -> None:
         super().__init__(parent, bg=bg)
         self._canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
-        self._vsb = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview)
+        self._vsb = ModernScrollbar(self, self._canvas.yview, bg=bg, width=8)
         self.inner = tk.Frame(self._canvas, bg=bg)
         self._win_id = self._canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self._canvas.configure(yscrollcommand=self._vsb.set)
 
         self._canvas.pack(side="left", fill="both", expand=True)
-        self._vsb.pack(side="right", fill="y")
+        self._vsb.pack(side="right", fill="y", padx=(4, 0))
 
-        self.inner.bind("<Configure>", lambda _e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
-        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfigure(self._win_id, width=e.width))
-        self.inner.bind("<Enter>", lambda _e: self._bind_wheel(True))
-        self.inner.bind("<Leave>", lambda _e: self._bind_wheel(False))
+        self.inner.bind("<Configure>", self._sync_scrollregion)
+        self._canvas.bind("<Configure>", self._on_canvas_resize)
 
-    def _bind_wheel(self, bind: bool) -> None:
-        if bind:
-            self._canvas.bind_all("<MouseWheel>", self._on_wheel)
-        else:
-            self._canvas.unbind_all("<MouseWheel>")
+        # Global wheel handlers filtered by widget ancestry so scrolling works anywhere inside the frame
+        self.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
+        self.bind_all("<Button-4>", self._on_linux_scroll_up, add="+")
+        self.bind_all("<Button-5>", self._on_linux_scroll_down, add="+")
 
-    def _on_wheel(self, event: tk.Event) -> None:
-        if self._canvas.winfo_exists():
-            self._canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+    def _sync_scrollregion(self, _event=None) -> None:
+        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+
+    def _on_canvas_resize(self, event: tk.Event) -> None:
+        self._canvas.itemconfigure(self._win_id, width=event.width)
+        self._sync_scrollregion()
+
+    def _can_scroll(self, widget: tk.Misc | None) -> bool:
+        if not self.winfo_exists() or not self.winfo_viewable():
+            return False
+        if not _is_descendant(widget, self):
+            return False
+        lo, hi = self._canvas.yview()
+        return (hi - lo) < 0.999
+
+    def _on_mousewheel(self, event: tk.Event) -> None:
+        if self._can_scroll(event.widget):
+            delta = event.delta
+            step = -1 if delta > 0 else 1
+            if abs(delta) >= 120:
+                step = int(-1 * (delta / 120))
+            self._canvas.yview_scroll(step, "units")
+
+    def _on_linux_scroll_up(self, event: tk.Event) -> None:
+        if self._can_scroll(event.widget):
+            self._canvas.yview_scroll(-1, "units")
+
+    def _on_linux_scroll_down(self, event: tk.Event) -> None:
+        if self._can_scroll(event.widget):
+            self._canvas.yview_scroll(1, "units")
 
 
 def setup_minimal_ttk_styles(root: tk.Misc) -> None:

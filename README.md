@@ -1,4 +1,4 @@
-# multibooter (USB MultiBoot Studio v1.2.0)
+# MULTIBOOTER (USB MultiBoot Studio v1.2.2)
 
 一个跨平台（Windows 10/11 为主，同时兼容 Linux）的**极简圆角纯桌面工具**，支持打包为 **Windows 免安装单文件 `.exe`**。
 
